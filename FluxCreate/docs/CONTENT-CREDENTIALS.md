@@ -43,4 +43,4 @@ Signing runs on 64-bit Linux, which includes the hosted version. The npm package
 
 - Editors export new files. Those exports do not carry the record of the AI results inside them yet.
 - A video is held in memory while it is marked, up to 64 MiB.
-- If marking would push a JSON result over 4 MiB, the unmarked result is returned.
+- If marking would bring a JSON result within 128 KiB of the 4 MiB limit, the unmarked result is returned. The gap leaves room for its job details.
