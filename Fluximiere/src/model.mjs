@@ -31,7 +31,7 @@ export function validateProject(raw) {
   const p={format:'fluximiere',version:raw.version,id:id(raw.id),name:str(raw.name,'Untitled sequence'),width:num(raw.width,1920,16,8192,'Width'),height:num(raw.height,1080,16,8192,'Height'),fps:num(raw.fps,30,1,120,'Frame rate'),duration:num(raw.duration,16,0.1,86400,'Duration'),background:color(raw.background,'#101019'),assets:[],clips:[]};
   if(!Array.isArray(raw.assets)||raw.assets.length>500||!Array.isArray(raw.clips)||raw.clips.length>2000)throw new Error('This project has too many assets or clips.');
   const seen=new Set();
-  p.assets=raw.assets.map(a=>{if(!a||!['video','image','audio'].includes(a.type))throw new Error('Unsupported media type.');const src=str(a.src,'',140000000);if(src&&!/^data:(?:image|video|audio)\/[a-z0-9.+-]+[;,]/i.test(src))throw new Error('Media must be embedded locally; relink this source.');const result={id:id(a.id),type:a.type,name:str(a.name,'Untitled media'),src,width:num(a.width,0,0,32768,'Media width'),height:num(a.height,0,0,32768,'Media height'),duration:num(a.duration,0,0,86400,'Media duration'),missing:!src};if(a.blob!==undefined){if(src)throw Error('A media source cannot contain both embedded text and binary data.');result.blob=validateMediaBlob(a.blob,a.type);result.missing=false;}if(a.path!==undefined)result.path=str(a.path,'',4000);if(seen.has(result.id))throw new Error('Duplicate asset identifier.');seen.add(result.id);return result;});if(p.assets.reduce((n,a)=>n+(a.blob?.size??Math.ceil(a.src.length*.75)),0)>MEDIA_TOTAL_BYTES)throw Error('The timeline supports up to 2 GiB of source media.');
+  p.assets=raw.assets.map(a=>{if(!a||!['video','image','audio'].includes(a.type))throw new Error('Unsupported media type.');const src=str(a.src,'',140000000);if(src&&!/^data:(?:image|video|audio)\/[a-z0-9.+-]+[;,]/i.test(src))throw new Error('Media must be embedded locally; relink this source.');const result={id:id(a.id),type:a.type,name:str(a.name,'Untitled media'),src,width:num(a.width,0,0,32768,'Media width'),height:num(a.height,0,0,32768,'Media height'),duration:num(a.duration,0,0,86400,'Media duration'),missing:!src};if(a.fps!==undefined)result.fps=num(a.fps,0,0,240,'Media frame rate');if(a.blob!==undefined){if(src)throw Error('A media source cannot contain both embedded text and binary data.');result.blob=validateMediaBlob(a.blob,a.type);result.missing=false;}if(a.path!==undefined)result.path=str(a.path,'',4000);if(seen.has(result.id))throw new Error('Duplicate asset identifier.');seen.add(result.id);return result;});if(p.assets.reduce((n,a)=>n+(a.blob?.size??Math.ceil(a.src.length*.75)),0)>MEDIA_TOTAL_BYTES)throw Error('The timeline supports up to 2 GiB of source media.');
   const clips=new Set();
   p.clips=raw.clips.map(c=>{
     if(!c||!TYPES.includes(c.type)||!validTrack(c.track))throw new Error('Use video tracks V1–V16 or audio tracks A1–A16.');
@@ -140,10 +140,28 @@ export function planLinkedEdit(project,{clipId,operation,time,deltaFrames,source
 export function splitClip(project, clipId, time, newId=uid()) {
   const p=clone(project),index=p.clips.findIndex(c=>c.id===clipId),clip=p.clips[index];
   if(!clip)throw new Error('Select a clip to split.');rejectLinked(clip);if(clip.locked)throw new Error('Unlock this clip before editing.');
+  // A cut lives on the sequence frame grid; an off-grid playhead would start the right half a fraction before its first source frame.
+  const snapped=Math.round(time*p.fps)/p.fps;if(snapped>clip.start+0.01&&snapped<clip.start+clip.duration-0.01)time=snapped;
   if(time<=clip.start+0.01||time>=clip.start+clip.duration-0.01)throw new Error('Place the playhead inside the clip to split it.');
   const leftLength=time-clip.start,rightLength=clip.duration-leftLength;
   p.clips.splice(index,1,{...clip,duration:leftLength,fadeIn:Math.min(clip.fadeIn,leftLength),fadeOut:0},{...clip,id:newId,name:`${clip.name} · B`,start:time,duration:rightLength,sourceIn:clip.sourceIn+leftLength*clip.playbackRate,fadeIn:0,fadeOut:Math.min(clip.fadeOut,rightLength)});
   return validateProject(p);
+}
+/** Round a measured frame rate to a stable value: whole rates stay whole, NTSC-style rates keep three decimals. */
+export function tidyFrameRate(fps){if(!Number.isFinite(fps)||fps<1||fps>120)return 0;const whole=Math.round(fps);return Math.abs(fps-whole)<.01?whole:Math.round(fps*1000)/1000;}
+/** The frame size and rate a sequence should take to show this footage unscaled; null when the source does not say. */
+export function footageFormat(asset){
+  if(!asset||asset.type!=='video'||!(asset.width>=16)||!(asset.height>=16))return null;
+  const even=value=>Math.min(8192,Math.max(16,Math.round(value/2)*2)),format={width:even(asset.width),height:even(asset.height)},fps=tidyFrameRate(asset.fps);if(fps)format.fps=fps;return format;
+}
+/** Change frame size and/or rate. Clip geometry scales with the frame; clip times stay in seconds. */
+export function setSequenceFormat(project,{width,height,fps}={}){
+  const p=validateProject(project),next={width:width??p.width,height:height??p.height,fps:fps??p.fps};
+  for(const key of ['width','height'])if(!Number.isInteger(next[key])||next[key]<16||next[key]>8192)throw Error('Choose a frame width and height between 16 and 8192 pixels.');
+  if(!Number.isFinite(next.fps)||next.fps<1||next.fps>120)throw Error('Choose a frame rate between 1 and 120 frames per second.');
+  const sx=next.width/p.width,sy=next.height/p.height;
+  if(sx!==1||sy!==1)p.clips=p.clips.map(c=>({...c,x:c.x*sx,y:c.y*sy,width:Math.max(1,c.width*sx),height:Math.max(1,c.height*sy),fontSize:Math.min(2000,Math.max(1,c.fontSize*sy))}));
+  return validateProject({...p,...next});
 }
 /** Remove one interval, preserving the source position and gain of every surviving sample. */
 export function planRippleEdit(project,{clipId,operation='delete',scope='track',time}={}) {
