@@ -1,0 +1,19 @@
+# Frame timing
+
+Clip times are saved in seconds, unchanged from earlier projects. Which frame is showing is decided in whole frames, in `src/frame-time.mjs`, and nowhere else. The monitor, still export and movie export all use it.
+
+- **Cuts.** Seconds such as 7/30 + 2/30 land a rounding error away from 9/30. A clip covers the frames from `clipFrames`, so clips that touch share one boundary: no blank, repeated or skipped frame.
+- **Reading footage.** Containers round frame times; WebM rounds to whole milliseconds. Sources are read 1 ms after the wanted position so that a frame starting slightly late is still reached.
+- **Stills** use the same decoder as movies. A video element can report a finished seek before its new picture arrives.
+- **Edits.** The playhead rests on frames. Dragged edges, typed start and duration, added clips and AI timing changes go to the nearest frame. Existing clips are not moved when a project opens.
+- **Rates.** Measured or typed 23.976, 29.97, 59.94 and similar rates become the exact n × 1000/1001. A project already saved at a rounded rate keeps it, because its cuts sit on that grid.
+- **Labels.** 29.97, 59.94 and 119.88 use drop-frame timecode, written with `;` before the frame number. 23.976 counts 24 labels a second.
+- **Export length.** Rounding noise no longer adds a frame. A sequence that ends partway through a frame keeps its typed duration, with a shorter last frame.
+
+## Checks
+
+`node --test tests/frame-time.test.mjs` covers the arithmetic. `pnpm test:frames` builds footage in which each frame carries its own number, then reads the numbers back from exported movies, still images and the monitor. Set `FLUXCREATE_TEST_BROWSER=chromium` to use Playwright's Chromium instead of Edge.
+
+## Limits
+
+During live playback the monitor follows the sound clock and the browser's own video playback, and is corrected only when it drifts by more than 0.22 seconds. It shows the exact frame when paused. Variable-frame-rate footage and drop-frame EDL files have not been qualified.

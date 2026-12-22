@@ -1,5 +1,8 @@
 import {hasMedia,mediaSource,openMediaURL} from './local-media.mjs';
 import {AudioStore,renderAudioMix} from './audio.mjs';
+import {heldTime,clipShows,clipSourceTime,sourceReadTime} from './frame-time.mjs';
+// The last paused position requested from each element. Browsers may report a rounded currentTime, so comparing against it alone could seek forever.
+const requested=new WeakMap();
 export class MediaPool {
   constructor(onChange=()=>{}){this.items=new Map();this.onChange=onChange;}
   get(asset,clipId){
@@ -7,22 +10,23 @@ export class MediaPool {
     let item=this.items.get(key);if(item?.source===mediaSource(asset))return item.element;
     if(item){item.element.pause?.();item.element.removeAttribute?.('src');item.element.load?.();item.release();}
     const el=asset.type==='image'?new Image():document.createElement(asset.type==='audio'?'audio':'video');
-    if(asset.type==='image'){el.onload=this.onChange;}else{el.preload='auto';el.playsInline=true;el.onloadeddata=this.onChange;el.onseeked=this.onChange;}
+    if(asset.type==='image'){el.onload=this.onChange;}else{el.preload='auto';el.playsInline=true;el.onloadeddata=this.onChange;el.onseeked=()=>{this.onChange();/* The picture can arrive after the seek reports done; draw again when it does. */if(el.paused)el.requestVideoFrameCallback?.(()=>{if(this.items.get(key)?.element===el)this.onChange();});};}
     const opened=openMediaURL(asset);el.onerror=this.onChange;el.src=opened.url;this.items.set(key,{element:el,source:mediaSource(asset),release:opened.release});return el;
   }
   pause(){for(const {element}of this.items.values())element.pause?.();}
-  pruneActive(project,time){const active=new Set(project.clips.filter(c=>c.type!=='audio'&&time>=c.start&&time<c.start+c.duration).map(c=>c.type==='image'?c.assetId:c.id));for(const [key,{element,release}]of this.items)if(!active.has(key)){element.pause?.();element.onload=null;element.onloadeddata=null;element.onseeked=null;element.onerror=null;element.removeAttribute('src');element.load?.();release();this.items.delete(key);}}
+  pruneActive(project,time){const active=new Set(project.clips.filter(c=>c.type!=='audio'&&clipShows(c,time,project.fps)).map(c=>c.type==='image'?c.assetId:c.id));for(const [key,{element,release}]of this.items)if(!active.has(key)){element.pause?.();element.onload=null;element.onloadeddata=null;element.onseeked=null;element.onerror=null;element.removeAttribute('src');element.load?.();release();this.items.delete(key);}}
   dispose(){for(const {element,release}of this.items.values()){element.pause?.();element.onload=null;element.onloadeddata=null;element.onseeked=null;element.removeAttribute('src');element.load?.();release();}this.items.clear();}
 }
 export function activeOpacity(clip,time){let amount=clip.opacity,elapsed=time-clip.start,remaining=clip.duration-elapsed;if(clip.fadeIn)amount*=Math.min(1,elapsed/clip.fadeIn);if(clip.fadeOut)amount*=Math.min(1,remaining/clip.fadeOut);return Math.max(0,amount);}
 export function drawFrame(ctx,project,time,pool,{playing=false,silent=false,videoFrames}={}){
-  pool?.pruneActive(project,time);
+  time=heldTime(time,project.fps);pool?.pruneActive(project,time);
   const {width:w,height:h}=project;ctx.save();ctx.setTransform(ctx.canvas.width/w,0,0,ctx.canvas.height/h,0,0);ctx.globalAlpha=1;ctx.fillStyle=project.background;ctx.fillRect(0,0,w,h);
   const active=new Set(),assets=new Map(project.assets.map(a=>[a.id,a]));const ordered=[...project.clips].sort((a,b)=>Number(a.track.slice(1))-Number(b.track.slice(1)));
-  for(const clip of ordered){if(clip.type==='audio'||time<clip.start||time>=clip.start+clip.duration)continue;const asset=assets.get(clip.assetId),decoded=videoFrames?.get(clip.id),media=decoded?null:pool?.get(asset,clip.id),opacity=activeOpacity(clip,time);
+  for(const clip of ordered){if(clip.type==='audio'||!clipShows(clip,time,project.fps))continue;const asset=assets.get(clip.assetId),decoded=videoFrames?.get(clip.id),media=decoded?null:pool?.get(asset,clip.id),opacity=activeOpacity(clip,time);
     if(media&&asset.type!=='image'){
-      active.add(media);const wanted=clip.sourceIn+(time-clip.start)*clip.playbackRate;
-      if(Number.isFinite(media.duration)&&Math.abs(media.currentTime-wanted)>(playing?0.22:0.025))try{media.currentTime=Math.min(wanted,Math.max(0,media.duration-0.001));}catch{}
+      active.add(media);const wanted=sourceReadTime(clipSourceTime(clip,time),media.duration),drift=Math.abs(media.currentTime-wanted);
+      if(Number.isFinite(media.duration)&&(playing?drift>0.22:drift>1e-4&&requested.get(media)!==wanted))try{media.currentTime=Math.min(wanted,Math.max(0,media.duration-0.001));}catch{}
+      if(playing)requested.delete(media);else if(Number.isFinite(media.duration))requested.set(media,wanted);
       media.playbackRate=clip.playbackRate;media.muted=true;media.volume=0;
       if(playing&&!media.ended)media.play().catch(()=>{});else if(!playing)media.pause();
     }
