@@ -11,6 +11,12 @@ async function sourceDuration(asset,signal){
   finally{element.removeAttribute('src');element.load();opened.release();}
 }
 
+/** True only when the container was read and holds no audio track; unreadable sources stay errors. */
+export async function hasNoAudioTrack(asset){
+  let input;try{const {default:toolkit}=await import('./media-toolkit.cjs'),{Input,BlobSource,ALL_FORMATS}=toolkit;const blob=asset.blob??await (await fetch(asset.src)).blob();input=new Input({source:new BlobSource(blob),formats:ALL_FORMATS});return await input.getPrimaryVideoTrack()!==null&&await input.getPrimaryAudioTrack()===null;}
+  catch{return false;}finally{input?.dispose();}
+}
+
 export class AudioStore {
   constructor({budget=PCM_BUDGET,onChange=()=>{}}={}){this.budget=budget;this.entries=new Map();this.bytes=0;this.onChange=onChange;this.context=null;this.queue=Promise.resolve();this.peakQueue=Promise.resolve();this.closed=false;}
   getContext(){return this.context??=audioContext();}
@@ -28,7 +34,10 @@ export class AudioStore {
       while(this.bytes+estimated>this.budget&&this.entries.size){const [id,item]=this.entries.entries().next().value;this.entries.delete(id);this.bytes-=item.bytes??0;}
       let buffer;
       try{const bytes=asset.blob?await asset.blob.arrayBuffer():await (await fetch(asset.src,{signal})).arrayBuffer();cancelled(signal);buffer=await this.getContext().decodeAudioData(bytes);}
-      catch(error){if(signal?.aborted)throw new DOMException('Export cancelled.','AbortError');const failure=Error(`Cannot decode sound in ${asset.name}. Relink a supported audio source, or explicitly mute this clip for a picture-only result.`);this.entries.set(asset.id,{src:mediaSource(asset),error:failure,bytes:0});this.onChange();throw failure;}
+      catch(error){if(signal?.aborted)throw new DOMException('Export cancelled.','AbortError');
+        // Picture without a sound track (common for generated clips) is silence, not a broken source.
+        if(asset.type==='video'&&await hasNoAudioTrack(asset)){cancelled(signal);const item={src:mediaSource(asset),bytes:0,sampleRate:48000,duration:Infinity,channels:[new Float32Array(0)],buffer:null,peaks:null,silent:true};this.entries.set(asset.id,item);this.onChange();return item;}
+        const failure=Error(`Cannot decode sound in ${asset.name}. Relink a supported audio source, or explicitly mute this clip for a picture-only result.`);this.entries.set(asset.id,{src:mediaSource(asset),error:failure,bytes:0});this.onChange();throw failure;}
       cancelled(signal);if(this.closed)throw Error('Audio workspace is closed.');
       if(buffer.numberOfChannels>2)throw Error(`${asset.name} has ${buffer.numberOfChannels} channels. Supply a mono or stereo mix; surround routing is not supported.`);
       const size=buffer.length*buffer.numberOfChannels*4;if(size>this.budget)throw Error(`${asset.name} exceeds the decoded-audio budget. Import a shorter proxy.`);

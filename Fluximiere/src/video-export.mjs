@@ -1,5 +1,6 @@
 import {hasMedia} from './local-media.mjs';
-import {Output,WebMOutputFormat,BufferTarget,CanvasSource,AudioBufferSource,Quality,canEncodeVideo,canEncodeAudio} from 'mediabunny';
+import {SOURCE_FRAME_EPSILON} from './frame-time.mjs';
+import {Output,WebMOutputFormat,Mp4OutputFormat,BufferTarget,CanvasSource,AudioBufferSource,Quality,canEncodeVideo,canEncodeAudio} from 'mediabunny';
 import {MediaPool,drawFrame,seekMedia} from './renderer.mjs';
 import {AudioStore} from './audio.mjs';
 import {mixSample} from './audio-math.mjs';
@@ -18,7 +19,7 @@ export async function drawExactFrame(ctx,project,time,pool,signal,videoFrames){
   for(const clip of project.clips.filter(c=>c.type==='video'&&c.opacity>0&&time>=c.start&&time<c.start+c.duration)){
     check(signal);if(videoFrames?.has(clip.id))continue;const el=pool.get(project.assets.find(a=>a.id===clip.assetId),clip.id),source=clip.sourceIn+(time-clip.start)*clip.playbackRate;
     if(source>=el.duration)throw Error(`${clip.name} extends beyond its source. Shorten the edit or relink it.`);
-    await seekMedia(el,source,signal);
+    await seekMedia(el,Math.min(source+SOURCE_FRAME_EPSILON,Math.max(source,el.duration-SOURCE_FRAME_EPSILON)),signal);
   }
   drawFrame(ctx,project,time,pool,{silent:true,videoFrames});
 }
@@ -26,18 +27,23 @@ export async function exportStill(project,time,signal){
   const canvas=document.createElement('canvas');canvas.width=project.width;canvas.height=project.height;const pool=new MediaPool();
   try{await loadVisuals(project,pool,signal);await drawExactFrame(canvas.getContext('2d'),project,time,pool,signal);return await new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('The frame could not be exported.')),'image/png'));}finally{pool.dispose();}
 }
-export async function exportPreciseWebM(project,onProgress=()=>{},signal){
-  check(signal);
+export const exportPreciseWebM=(project,onProgress,signal)=>exportPrecise(project,onProgress,signal,{container:'webm'});
+export const exportPreciseMP4=(project,onProgress,signal)=>exportPrecise(project,onProgress,signal,{container:'mp4'});
+export async function exportPrecise(project,onProgress=()=>{},signal,{container='webm'}={}){
+  check(signal);const mp4=container==='mp4';
+  if(mp4&&(project.width%2||project.height%2))throw Error('MP4 needs an even frame width and height. Change the sequence size, or export WebM.');
   const {SequentialVideoFrames}=await import('./sequential-video.mjs');
   const quality=new Quality({bitrate:Math.min(20000000,project.width*project.height*6)});
-  const codec=await canEncodeVideo('vp9',{width:project.width,height:project.height,quality})?'vp9':await canEncodeVideo('vp8',{width:project.width,height:project.height,quality})?'vp8':null;
-  if(!codec||!await canEncodeAudio('opus',{sampleRate:48000,numberOfChannels:2}))throw Error('Precise WebM encoding is unavailable in this browser. Choose real-time WebM export, or use a current Chrome or Edge browser.');
+  const size={width:project.width,height:project.height,quality},sound={sampleRate:48000,numberOfChannels:2};let codec=null,audioCodec=null;
+  for(const candidate of mp4?['avc']:['vp9','vp8'])if(await canEncodeVideo(candidate,size)){codec=candidate;break;}
+  for(const candidate of mp4?['aac','opus']:['opus'])if(await canEncodeAudio(candidate,sound)){audioCodec=candidate;break;}
+  if(!codec||!audioCodec)throw Error(mp4?'MP4 (H.264) encoding is unavailable in this browser at this frame size. Export WebM, or use a current Chrome or Edge browser.':'Precise WebM encoding is unavailable in this browser. Choose real-time WebM export, or use a current Chrome or Edge browser.');
   const canvas=document.createElement('canvas');canvas.width=project.width;canvas.height=project.height;const ctx=canvas.getContext('2d'),pool=new MediaPool(),store=new AudioStore(),decoder=new SequentialVideoFrames();let output;let bytes=0;
   const packetBudget=packet=>{bytes+=packet.data.byteLength;if(bytes>256*1024*1024)throw Error('This export exceeds the 256 MiB output budget. Export a shorter sequence or lower the resolution.');};
   try{
     onProgress(0);const {clips,buffers}=await store.prepare(project,signal,p=>onProgress(p*.05));check(signal);
-    output=new Output({format:new WebMOutputFormat(),target:new BufferTarget()});
-    const video=new CanvasSource(canvas,{codec,quality,keyFrameInterval:1,onEncodedPacket:packetBudget}),audio=new AudioBufferSource({codec:'opus',quality:new Quality({bitrate:192000}),onEncodedPacket:packetBudget});
+    output=new Output({format:mp4?new Mp4OutputFormat({fastStart:'in-memory'}):new WebMOutputFormat(),target:new BufferTarget()});
+    const video=new CanvasSource(canvas,{codec,quality,keyFrameInterval:1,onEncodedPacket:packetBudget}),audio=new AudioBufferSource({codec:audioCodec,quality:new Quality({bitrate:192000}),onEncodedPacket:packetBudget});
     output.addVideoTrack(video,{frameRate:project.fps});output.addAudioTrack(audio);await output.start();
     const frameCount=Math.ceil(project.duration*project.fps),context=store.getContext();let sourceFrame=0;
     for(let index=0;index<frameCount;index++){
@@ -50,7 +56,7 @@ export async function exportPreciseWebM(project,onProgress=()=>{},signal){
       }
       onProgress(.05+.9*(index+1)/frameCount);if(index%8===0)await delay();
     }
-    check(signal);video.close();audio.close();await output.finalize();check(signal);onProgress(1);return new Blob([output.target.buffer],{type:'video/webm'});
+    check(signal);video.close();audio.close();await output.finalize();check(signal);onProgress(1);return new Blob([output.target.buffer],{type:mp4?'video/mp4':'video/webm'});
   }catch(error){if(output&&output.state!=='finalized')await output.cancel().catch(()=>{});throw error;}
   finally{pool.dispose();try{await decoder.dispose();}finally{await store.dispose();}}
 }

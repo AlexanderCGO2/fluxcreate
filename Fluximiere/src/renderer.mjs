@@ -47,7 +47,7 @@ export function drawFrame(ctx,project,time,pool,{playing=false,silent=false,vide
 
 export async function exportWebM(project,onProgress=()=>{},signal,options={}){
   if(options.mode==='realtime')return exportRecordedWebM(project,onProgress,signal);
-  const {exportPreciseWebM}=await import('./video-export.mjs');return exportPreciseWebM(project,onProgress,signal);
+  const {exportPrecise}=await import('./video-export.mjs');return exportPrecise(project,onProgress,signal,{container:options.container==='mp4'?'mp4':'webm'});
 }
 export async function exportRecordedWebM(project,onProgress=()=>{},signal){
   const missing=project.clips.find(c=>['video','image'].includes(c.type)&&c.opacity>0&&c.start<project.duration&&!hasMedia(project.assets.find(a=>a.id===c.assetId)));

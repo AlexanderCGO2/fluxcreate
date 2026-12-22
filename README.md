@@ -133,7 +133,7 @@ Native files preserve the source editor's supported model. Exchange formats tran
 | After Effects | Documented export-script bridge and supported exchange paths; not a general binary AEP decoder |
 | GLB, self-contained glTF, OBJ, STL | Geometry/material/animation support differs by studio; no general native BLEND reader |
 | MP4, WebM and audio input | Browser codec support applies even when the file extension is accepted |
-| Video output | Bounded timestamped WebCodecs WebM with audio, plus explicit compatibility paths where supported |
+| Video output | Bounded timestamped WebCodecs WebM with audio, MP4 (H.264) from FluxVideo, plus explicit compatibility paths where supported |
 | `.flux.md` | Human-readable Markdown with a validated exchange payload; not universal lossless project interchange |
 | Native FluxVideo projects | Large-media binary container embeds original bytes; older JSON projects remain readable; other apps do not directly read every container variant |
 
