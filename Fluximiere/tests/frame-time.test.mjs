@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {frameIndex,heldTime,snapTime,frameCount,clipFrames,clipShows,clipSourceTime,snapClip,wholeFrames,dragClip,timecode,tidyFrameRate} from '../src/frame-time.mjs';
+import {frameIndex,heldTime,snapTime,frameCount,clipFrames,clipShows,clipSourceTime,snapClip,wholeFrames,dragClip,timecode,tidyFrameRate,followClock} from '../src/frame-time.mjs';
 import {createProject,makeClip,applyAICommands,setSequenceFormat,importEDL,validateProject} from '../src/model.mjs';
 
 const RATES=[24,25,30,48,50,60,120,24000/1001,30000/1001,60000/1001];
@@ -58,4 +58,10 @@ test('AI timing edits land on whole frames and keep fades valid; untouched clips
 test('EDL numbers are read as frames at NTSC rates',()=>{
   const {project}=importEDL('TITLE: n\n001  AX V C 00:00:10:00 00:00:12:00 00:01:00:05 00:01:02:05',30000/1001),c=project.clips[0];
   assert.deepEqual(clipFrames(c,project.fps),[1805,1865]);assert.equal(frameIndex(c.sourceIn,project.fps),300);
+});
+test('a playing picture is steered to the sound: left alone within half a frame, nudged when off, moved only when far',()=>{
+  assert.deepEqual(followClock(.01,1,30),{seek:false,rate:1});
+  const late=followClock(.1,1,30),early=followClock(-.1,1,30);assert.equal(late.seek,false);assert.ok(late.rate>1&&late.rate<=2);assert.ok(early.rate<1&&early.rate>=.5);
+  assert.deepEqual(followClock(.5,1,30),{seek:true,rate:1});assert.equal(followClock(.5,4,30).seek,false,'the gap is judged in sequence time');
+  for(const rate of [.1,1,16])for(const behind of [-4,-.2,.2,4]){const next=followClock(behind,rate,30);assert.ok(next.rate>=.0625&&next.rate<=16);}
 });

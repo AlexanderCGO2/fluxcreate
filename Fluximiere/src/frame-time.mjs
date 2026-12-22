@@ -68,3 +68,12 @@ export function timecode(seconds,fps=30){
   }
   const s=Math.floor(frame/rate);return [Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(two).join(':')+mark+two(frame%rate);
 }
+
+/** Keep a playing picture with the sound clock. `behind` is how far the picture trails, in source seconds.
+ *  Small errors are closed by playing slightly faster or slower; only a large one is worth the pause a seek causes. */
+export function followClock(behind,rate,fps){
+  const seconds=behind/rate;if(Math.abs(seconds)>.3)return {seek:true,rate};
+  const nudge=Math.abs(seconds)<.5/fps?0:Math.max(-.5,Math.min(1,seconds*4));
+  // Browsers accept 0.0625 to 16; coarse steps avoid restarting the media clock on every frame.
+  return {seek:false,rate:Math.max(.0625,Math.min(16,rate*(1+Math.round(nudge*20)/20)))};
+}

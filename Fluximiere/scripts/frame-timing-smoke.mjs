@@ -56,7 +56,7 @@ try{
  check('184 still exports all show their exact frame',()=>assert.deepEqual(wrong,[]));
 
  // The program monitor, driven by the keyboard as an editor would.
- for(const [label,fps]of [['60',60],['30',30],['29.97',NTSC30]]){
+ for(const [label,fps]of [['60',60],['30',30],['30 again',30],['29.97',NTSC30]]){
   const steps=[[7,1],[20,2],[40,3],[3,10],[60,7]],project=cutProject(fps,steps,await source(fps,120));
   await page.locator('input[accept*=".fluximiere"]').setInputFiles({name:'frames.fluximiere',mimeType:'application/json',buffer:Buffer.from(encodeProject('fluximiere',project,toMotion(project)))});
   await page.getByRole('button',{name:'Clip: Cut 0',exact:true}).waitFor();await page.waitForTimeout(400);
