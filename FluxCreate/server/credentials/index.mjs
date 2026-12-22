@@ -2,7 +2,8 @@ import {validateAIRecord} from '../../shared/ai-record.mjs';
 import {addLabel,hasCredentials,canLabel,digitalSourceType,LabelError} from './xmp.mjs';
 import {readSigningConfig,signMedia} from './signer.mjs';
 
-const RESPONSE_BYTES=4*1024*1024,VIDEO_BYTES=64*1024*1024;
+// Hosted JSON answers stop at 4 MiB. A stored result travels with its job details, so leave room for them.
+const RESPONSE_BYTES=4*1024*1024-128*1024,VIDEO_BYTES=64*1024*1024;
 const outcome=(status,reason,timestamped)=>({version:1,status,...(timestamped?{timestamped:true}:{}),...(reason?{reason}:{})});
 
 /**

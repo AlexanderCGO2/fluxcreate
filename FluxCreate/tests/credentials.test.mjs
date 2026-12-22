@@ -87,3 +87,11 @@ test('signed files verify, keep the record and detect a later change',{skip:!nat
  const second=await service.markVideo({body:first,mimeType:'image/png'},record),chain=await inspect(second.body,'image/png');assert.equal(chain.state,'Valid');assert.equal(chain.count,2);assert.equal(chain.active.ingredients[0].relationship,'parentOf');
  const changed=Buffer.from(first);changed[changed.indexOf('IDAT')+6]^=1;assert.equal((await inspect(changed,'image/png')).state,'Invalid');
 });
+test('marking never makes a result too large to send with its job details',async()=>{
+ const bytes=Buffer.concat([media['image/jpeg'],Buffer.alloc(1000000)]),src=`data:image/jpeg;base64,${bytes.toString('base64')}`,result=count=>({...image(),images:Array.from({length:count},()=>({mimeType:'image/jpeg',src}))});
+ assert.equal((await plain.markResult(result(2))).credentials.status,'labelled');
+ const large=result(3);large.text='x'.repeat(4*1024*1024-1000-Buffer.byteLength(JSON.stringify(large)));
+ const done=await plain.markResult(large);assert.deepEqual(done.credentials,{version:1,status:'unmarked',reason:'too-large'});assert.deepEqual(done.images,large.images);
+ large.text=large.text.slice(100000);assert.equal((await plain.markResult(large)).credentials.reason,'too-large','the room for job details is kept');
+ large.text=large.text.slice(100000);assert.equal((await plain.markResult(large)).credentials.status,'labelled');
+});
