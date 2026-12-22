@@ -50,3 +50,8 @@ test('the AI helper is recorded under its app and request ID',async t=>{
  const response=await call();assert.equal(response.status,200);assert.doesNotMatch(await response.text(),/"isError":true/);
  const {job}=await (await app.post('/jobs/status',{id})).json();assert.equal(job.app,'fluxoto');assert.equal(job.approval,undefined);assert.equal(app.calls.length,1);
 });
+test('hosted: a result close to the service limit still arrives and can be recovered with its job details',async t=>{
+ const prompt='A quiet lake. '.repeat(800).trim(),text='x'.repeat(4*1024*1024-prompt.length-1000),lab={jobs:{status:async()=>({job:{state:'completed',prompt},result:{kind:'text',text,prompt}})},generate:async()=>({kind:'text',text,prompt,aiRecord:{model:'test/text'},warnings:['w'.repeat(1000)]})};
+ const server=http.createServer(createHostedHandler({lab}));await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>{server.closeAllConnections();return new Promise(r=>server.close(r));});
+ for(const route of['/generate','/jobs/status']){const response=await fetch(`http://127.0.0.1:${server.address().port}/api/fluxlab${route}`,{method:'POST',headers:{'content-type':'application/json'},body:'{}'});assert.equal(response.status,200,route);const value=await response.json();assert.equal((value.result||value).text.length,text.length);}
+});

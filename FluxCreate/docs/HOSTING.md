@@ -41,7 +41,7 @@ See [the suite audit](OPTIMIZATIONS.md) and each editor's README for supported i
 
 ## Media jobs
 
-FluxLab video jobs are held by AI Gateway; signed job references are saved in the browser and survive application restarts. Those references alone are enough to recover a video. Signed content requests stream MP4/WebM up to 64 MiB, while normal JSON results remain below 4 MiB. The Vercel dispatcher preserves query parameters, including the compact content ticket. Speech uses short synchronous requests with bounded MP3/WAV output.
+FluxLab video jobs are held by AI Gateway; signed job references are saved in the browser and survive application restarts. Those references alone are enough to recover a video. Signed content requests stream MP4/WebM up to 64 MiB, while normal JSON answers remain below 4.4 MB. The Vercel dispatcher preserves query parameters, including the compact content ticket. Speech uses short synchronous requests with bounded MP3/WAV output.
 
 Downloaded video and speech are saved as browser Blobs. They do not become cloud-synchronized assets. Job tickets last seven days, provider media can expire earlier, and changing the Gateway key invalidates existing job tickets. Export media needed on another device or origin.
 
