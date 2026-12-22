@@ -2,6 +2,8 @@ import {lookup} from 'node:dns/promises';
 import https from 'node:https';
 import {isIP} from 'node:net';
 import {Readable,Transform} from 'node:stream';
+import {markVideo} from '../../FluxCreate/server/credentials/index.mjs';
+import {CREDENTIALS_HEADER} from '../../FluxCreate/shared/ai-record.mjs';
 
 export const MAX_VIDEO_BYTES=64*1024*1024;
 export function publicVideoURL(value){
@@ -35,13 +37,15 @@ export async function fetchPublicVideo(value,{signal,mimeType,maxBytes=MAX_VIDEO
 }
 
 /** Chunked output avoids the hosted function's buffered JSON response ceiling. */
-export async function sendVideoContent(res,content){
- const {body,mimeType}=content;if(!['video/mp4','video/webm'].includes(mimeType))throw Error('Unsupported video response.');
+export async function sendVideoContent(res,content,{mark=markVideo}={}){
+ // Marking needs the whole bounded file. Without a record the video still streams.
+ if(content.aiRecord&&['video/mp4','video/webm'].includes(content.mimeType))content=await mark(content,content.aiRecord);
+ const {body,mimeType,credentials}=content;if(!['video/mp4','video/webm'].includes(mimeType))throw Error('Unsupported video response.');
  const reader=Buffer.isBuffer(body)||body instanceof Uint8Array?null:body?.getReader?.();let sent=0;
  try{
   // Read the first chunk before sending headers so initial provider errors remain JSON errors.
   const first=reader?await reader.read():{done:false,value:body};if(first.done||!first.value?.byteLength)throw Error('The video content is empty.');
-  res.writeHead(200,{'Content-Type':mimeType,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Disposition':`inline; filename="fluxlab-video.${mimeType==='video/mp4'?'mp4':'webm'}"`});
+  res.writeHead(200,{'Content-Type':mimeType,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff',...(credentials?{[CREDENTIALS_HEADER]:JSON.stringify(credentials)}:{}),'Content-Disposition':`inline; filename="fluxlab-video.${mimeType==='video/mp4'?'mp4':'webm'}"`});
   async function write(value){sent+=value.byteLength;if(sent>MAX_VIDEO_BYTES)throw Error('The video exceeds the download limit.');for(let at=0;at<value.byteLength;at+=65536){if(res.destroyed)throw Error('Download cancelled.');if(!res.write(value.subarray(at,at+65536)))await new Promise((resolve,reject)=>{const clear=()=>{res.removeListener('drain',drain);res.removeListener('close',close);res.removeListener('error',close);},drain=()=>{clear();resolve();},close=()=>{clear();reject(Error('Download cancelled.'));};res.once('drain',drain);res.once('close',close);res.once('error',close);});}}
   await write(first.value);if(reader)while(true){const {done,value}=await reader.read();if(done)break;await write(value);}res.end();
  }catch(error){if(res.headersSent){res.destroy();return;}throw error;}finally{await reader?.cancel().catch(()=>{});reader?.releaseLock();}
