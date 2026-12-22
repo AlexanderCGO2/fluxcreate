@@ -107,7 +107,7 @@ Adobe documents separate nondestructive adjustment layers for tonal/color edits,
 | Capability | Status | What remains |
 |---|---|---|
 | Smart Objects and linked sources | Missing | Embedded editable subdocuments, replace/edit contents, linked-file relink/update, shared instances and independent transforms. Keeping an image data URI unchanged is useful source preservation, but does not implement Smart Objects. |
-| Smart Filters and filter stack | Missing | Reorderable nondestructive effects, filter masks and per-effect blend/opacity; sharpening, noise reduction, lens correction and more than the current four scalar filters. |
+| Smart Filters and filter stack | Partial | Photo layers have a reorderable, nondestructive stack of twelve effects with masks, blend, opacity and saved looks. Noise reduction, lens correction, and stacks on text, shapes or whole groups remain open. |
 | Layer styles and advanced blending | Partial | Nine basic blend modes exist. Add drop/inner shadow, glows, outlines, overlays and bevels; separate fill opacity, further blends, channel restrictions and Blend If. PSD styles currently produce warnings rather than equivalent rendering. |
 | Pen paths and editable vector shapes | Partial | Rectangle/ellipse are native; add line/polygon/star/custom paths, Bézier handles, fill/stroke/dashes, boolean operations, vector masks and editable SVG conversion. Imported SVG is treated as an image source. |
 | Advanced deformation | Missing | Skew, perspective/distort, mesh warp, Puppet Warp and Liquify; each needs an appropriate native representation and undo/export parity. |
