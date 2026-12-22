@@ -23,7 +23,7 @@ export function audioHeader(bytes){
  if(at!==bytes.length||frames<2)invalid();return {mimeType:'audio/mpeg',duration,channels,sampleRate};
 }
 export function createAudioService({fetchImpl,credential,snapshotConnection,connectionScope,models,controlled,boundedJSON,providerFailure,fail,now}){
- const inFlight=new Set();return {async generateAudio(body,{signal,connection}={}){
+ const inFlight=new Set();return {async generateAudio(body,{signal,connection,beforeSubmit}={}){
   connection=snapshotConnection(connection);const scope=connectionScope(connection);
   if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!['kind','model','prompt','voice','outputFormat'].includes(k))||body.kind!=='audio')fail('Include only the speech model, script, voice and audio format.');
   if(typeof body.model!=='string'||typeof body.prompt!=='string'||!body.prompt.trim()||body.prompt.length>1500)fail('Write a speech script in 1–1,500 characters and select a model.');
@@ -34,6 +34,7 @@ export function createAudioService({fetchImpl,credential,snapshotConnection,conn
    const catalog=await models({signal}),model=catalog.models.find(m=>m.id===body.model);if(!model?.capabilities.includes('audio')||!model.audio)fail('Choose an available text-to-speech model from the live catalog.');
    if(body.voice!==undefined&&!model.audio.voices.includes(body.voice))fail('Choose a voice supported by this speech model.');if(body.outputFormat!==undefined&&!model.audio.outputFormats.includes(body.outputFormat))fail('Choose an audio format supported by this speech model.');
    const format=body.outputFormat||model.audio.outputFormats[0],limit=Math.min(model.audio.maxPromptChars,format==='wav'?400:1500);if(body.prompt.length>limit)fail(`This ${format.toUpperCase()} speech output accepts up to ${limit.toLocaleString('en-US')} characters. Use a shorter script${format==='wav'&&model.audio.outputFormats.includes('mp3')?' or select MP3':''}.`);const payload={text:body.prompt.trim(),outputFormat:format,...(body.voice?{voice:body.voice}:{})};
+   await beforeSubmit?.({request:{kind:'audio',model:body.model,prompt:payload.text,...(body.voice?{voice:body.voice}:{}),outputFormat:format},model});
    const response=await fetchImpl('https://ai-gateway.vercel.sh/v4/ai/speech-model',{method:'POST',headers:{'content-type':'application/json',authorization:`Bearer ${key}`,'ai-gateway-protocol-version':'0.0.1','ai-gateway-auth-method':'api-key','ai-speech-model-specification-version':'4','ai-model-id':body.model},body:JSON.stringify(payload),signal,redirect:'error'});
    if(!response.ok){await response.body?.cancel();providerFailure(response.status);}const raw=await boundedJSON(response,4*1024*1024),encoded=raw.audio;
    if(typeof encoded!=='string'||!encoded||encoded.length>3500000||encoded.length%4||!/^[a-z0-9+/]*={0,2}$/i.test(encoded))fail('The generated speech is missing, invalid or too large. Use a shorter script or MP3 output.',502);

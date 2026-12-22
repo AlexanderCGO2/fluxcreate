@@ -50,7 +50,7 @@ export function createMusicService({fetchImpl=globalThis.fetch,fetchMusic=fetchP
  }
  return {
   musicStatus(connection){const cfg=cloudflareFor(connection),available=!!(cfg?.available&&cfg.allowMusic);return {available,mode:cfg?.mode||'none',scopeId:cfg?.scopeId||'',model:MUSIC_MODEL,gateway:'cloudflare',allowMusic:cfg?.allowMusic===true,models:[capability()],duplicateProtection:'process-local',duplicateProtectionHours:24,...(!available?{reason:'Connect Cloudflare and enable music in Settings.'}:{})};},
-  async generateMusic(body,{connection,signal}={}){
+  async generateMusic(body,{connection,signal,beforeSubmit}={}){
    const request=validate(body),cfg=cloudflareFor(connection);
    if(!cfg?.available||!cfg.allowMusic)throw error('Connect Cloudflare and enable music in Settings before generating.',503);
    if(request.expectedConnectionScope!==undefined&&request.expectedConnectionScope!==cfg.scopeId)throw error('The Cloudflare connection changed. Review its settings before generating music.',409);
@@ -65,6 +65,7 @@ export function createMusicService({fetchImpl=globalThis.fetch,fetchMusic=fetchP
    try{
     const result=await controlled(async abortSignal=>{
      if(abortSignal.aborted)throw error('Music generation cancelled before submission.',499);
+     await beforeSubmit?.({request,model:{cost:{musicPerSecond:0.0025}}});
      submitted=true;
      const response=await fetchImpl(`https://api.cloudflare.com/client/v4/accounts/${cfg.accountId}/ai/run`,{method:'POST',redirect:'error',signal:abortSignal,headers:{'content-type':'application/json',authorization:`Bearer ${cfg.apiToken}`,'cf-aig-gateway-id':cfg.gatewayId},body:JSON.stringify({model:MUSIC_MODEL,input:{prompt:request.prompt,music_length_ms:request.durationSeconds*1000,force_instrumental:request.instrumental,output_format:'mp3_44100_128'}})});
      if(!response.ok){await response.body?.cancel();const rejected=[400,401,402,403,404,422,429].includes(response.status);throw error(response.status===402?'Cloudflare needs available credits before generating music.':response.status===401||response.status===403?'Cloudflare did not accept this connection. Check Settings.':response.status===429?'Cloudflare is rate limited. Wait before starting a new music request.':'Cloudflare could not complete the music request.',rejected?response.status:502,rejected?'rejected':'uncertain');}

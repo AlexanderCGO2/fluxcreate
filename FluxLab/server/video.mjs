@@ -46,25 +46,28 @@ export function createVideoService({fetchImpl,credential,snapshotConnection,mode
   }fail('The provider video is missing, invalid or larger than 64 MiB.',502);
  }
  return {
-  async startVideo(body,{signal,connection}={}){connection=snapshotConnection(connection);const request=validate(body);return controlled(async signal=>{
+  async startVideo(body,{signal,connection,beforeSubmit,approvedAt}={}){connection=snapshotConnection(connection);const request=validate(body);return controlled(async signal=>{
    const key=await keyFor(connection),catalog=await models({signal}),model=catalog.models.find(m=>m.id===request.model);if(!model?.capabilities.includes('video')||!model.video)fail('Choose a catalog model that supports text-to-video.');
    if(request.prompt.length>model.video.maxPromptChars)fail(`This model accepts video prompts up to ${model.video.maxPromptChars.toLocaleString('en-US')} characters.`);
    if(request.duration!==undefined&&model.video.durations.length&&!model.video.durations.includes(request.duration))fail('Choose a duration supported by this video model.');
    if(request.aspectRatio!==undefined&&model.video.aspectRatios.length&&!model.video.aspectRatios.includes(request.aspectRatio))fail('Choose an aspect ratio supported by this video model.');
    const hash=createHash('sha256').update(JSON.stringify(request)).digest('hex'),requestKey=createHash('sha256').update(key).digest('hex')+request.requestId,known=requests.get(requestKey);if(known&&known.hash!==hash)fail('This request ID was already used with different video settings. Start a new request.',409);if(known?.result)return known.result;
+   await beforeSubmit?.({request,model});
    requests.set(requestKey,{hash});if(requests.size>256)requests.delete(requests.keys().next().value);
    const raw=await call('start',{prompt:request.prompt,n:1,...(request.duration===undefined?{}:{duration:request.duration}),...(request.aspectRatio===undefined?{}:{aspectRatio:request.aspectRatio})},key,request.model,signal,request.requestId),job=raw.operation?.gatewayJobId;
    if(typeof job!=='string'||!/^job_[a-z0-9_-]{1,180}$/i.test(job))fail('AI Gateway returned an unreadable video job. Retry with the same request ID.',502);
-   const createdAt=new Date(now()).toISOString(),ticket=sign(key,{v:1,kind:'job',job,model:request.model,prompt:request.prompt,requestId:request.requestId,createdAt,expires:now()+TTL});
+   const createdAt=new Date(now()).toISOString(),ticket=sign(key,{v:1,kind:'job',job,model:request.model,prompt:request.prompt,requestId:request.requestId,createdAt,...(approvedAt?{approvedAt}:{}),expires:now()+TTL});
    const result={status:'pending',ticket,requestId:request.requestId,createdAt,warnings:[...(catalog.stale?[catalog.warning]:[]),...safeWarnings(raw.warnings)]};requests.set(requestKey,{hash,result});return result;
   },{signal,timeout:45000});},
+  /** Check a job or content ticket and return what it was signed with. Contacts no provider. */
+  async readVideoTicket(body,{connection}={}){const ticket=ticketBody(body),key=await keyFor(snapshotConnection(connection));let data;try{data=verify(key,ticket,'job');}catch(error){if(error.status!==410)throw error;data=verify(key,ticket,'content');}return {requestId:data.requestId,model:data.model,createdAt:data.createdAt,...(data.approvedAt?{approvedAt:data.approvedAt}:{})};},
   async videoStatus(body,{signal,connection}={}){connection=snapshotConnection(connection);const ticket=ticketBody(body);return controlled(async signal=>{
    const key=await keyFor(connection),job=verify(key,ticket,'job'),raw=await call('status',{operation:{gatewayJobId:job.job}},key,job.model,signal);
    if(raw.status==='pending')return {status:'pending',ticket,warnings:safeWarnings(raw.warnings)};
    if(raw.status==='error'||raw.status==='cancelled')return {status:'error',error:raw.status==='cancelled'?'The provider cancelled this video job.':'The provider could not finish this video. Try another prompt or model.'};
    if(raw.status!=='completed')fail('The provider returned an unreadable video status.',502);const video=firstVideo(raw),warnings=safeWarnings(raw.warnings);
    if(raw.videos.length>1)warnings.push('Only the first returned video is included.');warnings.push('Download this video to keep it. Provider media links can expire.');
-   const contentTicket=sign(key,{v:1,kind:'content',job:job.job,model:job.model,requestId:job.requestId,expires:job.expires});
+   const contentTicket=sign(key,{v:1,kind:'content',job:job.job,model:job.model,requestId:job.requestId,createdAt:job.createdAt,...(job.approvedAt?{approvedAt:job.approvedAt}:{}),expires:job.expires});
    return {status:'completed',result:{id:job.requestId,kind:'video',model:job.model,prompt:job.prompt,createdAt:job.createdAt,text:'',images:[],videos:[{id:job.requestId+'-video',mimeType:video.mimeType,...(video.url?{url:video.url}:{}),contentTicket}],warnings}};
   },{signal,timeout:60000});},
   async videoContent(body,{signal:requestSignal,connection}={}){connection=snapshotConnection(connection);const ticket=ticketBody(body);return controlled(async signal=>{
