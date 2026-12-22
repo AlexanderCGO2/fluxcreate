@@ -48,6 +48,8 @@ Downloaded video and speech are saved as browser Blobs. They do not become cloud
 The video route writes response chunks directly instead of buffering one JSON body. See [Vercel's response-size and streaming guidance](https://vercel.com/kb/guide/how-to-bypass-vercel-body-size-limit-serverless-functions).
 
 
+AI media can carry a label and signed Content Credentials. See [Content Credentials](CONTENT-CREDENTIALS.md) for the signing settings.
+
 ## Optional Cloudflare music and text fallback
 
 General settings accepts a separate Cloudflare account ID, gateway ID and API token in an encrypted HttpOnly cookie. Saving marks it configured, not verified. Check token verifies only token activity; account scope, Workers AI Read permission, model access, stored BYOK keys and credits require separate verification. Enable Music and Text fallback independently. Existing Vercel personal credentials remain unchanged; missing/invalid personal settings never silently charge workspace Cloudflare.

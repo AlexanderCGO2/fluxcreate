@@ -11,3 +11,6 @@ packages:
   - FluxAgents
 allowBuilds:
   esbuild: true
+  # The npm package already holds the Linux x64 library that hosting uses. Its
+  # install script would replace that with an unverified GitHub download.
+  "@contentauth/c2pa-node": false

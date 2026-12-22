@@ -1,7 +1,8 @@
 import {apiURL,isHosted} from '../../FluxCreate/shared/hosting.mjs';
 import {sessionHeaders} from './client.mjs';
+import {readCredentialsHeader} from '../../FluxCreate/shared/ai-record.mjs';
 export const MAX_VIDEO_BYTES=64*1024*1024;
-export async function fetchVideoBlob(asset,{signal}={}){
+export async function fetchVideoBlob(asset,{signal,onCredentials}={}){
  if(typeof asset?.contentTicket!=='string'||!asset.contentTicket||asset.contentTicket.length>70000)throw Error('This video has no valid download ticket. Check the job again.');
  const response=await fetch(apiURL('fluxlab','/video/content')+'?ticket='+encodeURIComponent(asset.contentTicket),{headers:await sessionHeaders(),signal});
  if(!response.ok)throw Error('The video is ready, but it could not be downloaded. Resume checking to retry this job without generating again.');
@@ -9,7 +10,7 @@ export async function fetchVideoBlob(asset,{signal}={}){
  const reader=response.body?.getReader();if(!reader)throw Error('The video download was empty.');let size=0;const chunks=[];
  try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>MAX_VIDEO_BYTES){await reader.cancel();throw Error('This video is larger than 64 MB. Your job is kept for recovery.');}chunks.push(value);}}finally{reader.releaseLock();}
  const mimeType=asset.mimeType||response.headers.get('content-type')?.split(';')[0];if(!['video/mp4','video/webm'].includes(mimeType)||!size)throw Error('The provider returned an unsupported or empty video.');
- return new Blob(chunks,{type:mimeType});
+ onCredentials?.(readCredentialsHeader(response.headers));return new Blob(chunks,{type:mimeType});
 }
 export async function verifyVideoBlob(blob,{signal}={}){
  if(!(blob instanceof Blob)||!blob.size||blob.size>MAX_VIDEO_BYTES||!['video/mp4','video/webm'].includes(blob.type))throw Error('Use an MP4 or WebM video under 64 MB.');
@@ -27,6 +28,6 @@ export async function verifyVideoBlob(blob,{signal}={}){
 }
 export async function materializeVideoResult(raw,jobId,{signal}={}){
  if(raw?.kind!=='video'||!Array.isArray(raw.videos)||raw.videos.length!==1)throw Error('The video service returned no usable result.');
- const asset=raw.videos[0],blob=await fetchVideoBlob(asset,{signal}),metadata=await verifyVideoBlob(blob,{signal});
- return{...raw,jobId,images:[],videos:[{id:asset.id,mimeType:blob.type,blob,...metadata}]};
+ let credentials;const asset=raw.videos[0],blob=await fetchVideoBlob(asset,{signal,onCredentials:value=>{credentials=value;}}),metadata=await verifyVideoBlob(blob,{signal});
+ return{...raw,...(credentials?{credentials}:{}),jobId,images:[],videos:[{id:asset.id,mimeType:blob.type,blob,...metadata}]};
 }
