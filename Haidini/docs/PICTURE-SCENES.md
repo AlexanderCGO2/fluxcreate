@@ -32,7 +32,8 @@ The project stores only a reference in the optional `picture` field: content has
 - Picture files stay in this browser. **Save a copy** and FluxExchange contain the reference and the file name, not the file. On another computer, choose the file again.
 - Stored picture files are not cleaned up when a picture is removed.
 - Conversion to FluxMotion and GLB export leave the picture out.
-- Depth is read with 8 bits per pixel. Clouds and other volumes are cut only approximately at the subject.
+- Depth is read with 8 bits per pixel. In a test with smoke sprites over a real photo, 8-bit and 16-bit depth differed by more than 8 levels in 0.05% of pixels, with no visible steps.
+- Clouds and tornadoes are hidden or shown as a whole at each pixel, judged by the back of their volume. They get a hard edge where they should fade into the ground, and can vanish in front of something that stands inside or just behind them. Particle smoke and fire do not have this problem.
 - Glow is slightly softer over bright backgrounds in transparent files than in the preview.
 - Exports are at most 3840 pixels per side.
 - FluxEffects versions from before this feature cannot open a scene that has a picture. Scenes without one are unchanged.
