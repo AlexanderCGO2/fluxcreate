@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type {Picture} from '../engine/picture.ts';
+import {VolumeDepth,visibleVolumes} from './volumeDepth.ts';
 export type PictureTextures={source?:THREE.Texture;mask?:THREE.Texture;depth?:THREE.Texture};
 const fullscreen='varying vec2 at;void main(){at=uv;gl_Position=vec4(position.xy,0.,1.);}';
 /** Light adds colour without covering what is behind it, so it must not add alpha. Opaque output is unchanged. */
@@ -11,6 +12,7 @@ export function keepLightTransparent(root:THREE.Object3D){root.traverse(o=>{if(!
  * Depth map: written to the depth buffer first, so nearer parts of the picture hide effects.
  * Mask: the scene is drawn twice, whole and cut off at the subject's distance, and the mask
  * blends between them. That keeps soft mask edges, which a depth test alone cannot do.
+ * Clouds and tornadoes have no single depth, so their rays stop at the picture instead.
  */
 export class PictureCompositor{
  private quad=new THREE.PlaneGeometry(2,2);private flat=new THREE.Camera();
@@ -27,23 +29,24 @@ void main(){vec4 layer=texture2D(whole,at);if(masked)layer=mix(layer,texture2D(f
  if(overPicture)gl_FragColor=vec4(layer.rgb+texture2D(source,at).rgb*(1.-layer.a),1.);
  else gl_FragColor=vec4(layer.rgb,max(layer.a,max(layer.r,max(layer.g,layer.b))));}`});
  private depthScene=new THREE.Scene();private blendScene=new THREE.Scene();private whole?:THREE.FramebufferTexture;private front?:THREE.FramebufferTexture;
- private renderer:THREE.WebGLRenderer;
+ private renderer:THREE.WebGLRenderer;private volumeDepth=new VolumeDepth();
  constructor(renderer:THREE.WebGLRenderer){this.renderer=renderer;for(const [scene,material] of [[this.depthScene,this.depth],[this.blendScene,this.blend]] as const){const mesh=new THREE.Mesh(this.quad,material);mesh.frustumCulled=false;scene.add(mesh);}}
  private texture(old:THREE.FramebufferTexture|undefined,size:THREE.Vector2){if(old&&old.image.width===size.x&&old.image.height===size.y)return old;old?.dispose();const next=new THREE.FramebufferTexture(size.x,size.y);next.format=THREE.RGBAFormat;return next;}
  render(scene:THREE.Scene,camera:THREE.PerspectiveCamera,output:'picture'|'transparent',textures:PictureTextures,picture?:Picture,overlays:THREE.Object3D[]=[]){
   const r=this.renderer,size=r.getDrawingBufferSize(new THREE.Vector2()),clear=r.getClearColor(new THREE.Color()),alpha=r.getClearAlpha(),auto=r.autoClear,far=camera.far,shown=overlays.map(o=>o.visible);
-  const layer=(target:THREE.FramebufferTexture,depth:boolean)=>{r.clear();
-   if(depth&&picture&&textures.depth){const u=this.depth.uniforms;u.map.value=textures.depth;u.nearest.value=picture.near;u.farthest.value=picture.far;u.whiteIsNear.value=picture.whiteIsNear;u.cameraRange.value.set(camera.near,camera.far);r.render(this.depthScene,this.flat);}
-   r.render(scene,camera);r.copyFramebufferToTexture(target);};
+  const volumes=picture&&(textures.depth||textures.mask)?visibleVolumes(scene):[];
+  const layer=(target:THREE.FramebufferTexture,depth:boolean)=>{const pictureDepth=()=>{if(depth&&picture&&textures.depth){const u=this.depth.uniforms;u.map.value=textures.depth;u.nearest.value=picture.near;u.farthest.value=picture.far;u.whiteIsNear.value=picture.whiteIsNear;u.cameraRange.value.set(camera.near,camera.far);r.render(this.depthScene,this.flat);}};
+   if(volumes.length)this.volumeDepth.capture(r,volumes,camera,size,()=>{pictureDepth();r.render(scene,camera);});
+   r.clear();pictureDepth();r.render(scene,camera);r.copyFramebufferToTexture(target);};
   try{r.autoClear=false;r.setClearColor(0,0);overlays.forEach(o=>{o.visible=false;});
    this.whole=this.texture(this.whole,size);layer(this.whole,true);
    const u=this.blend.uniforms;u.masked.value=!!(textures.mask&&picture);
    if(textures.mask&&picture){this.front=this.texture(this.front,size);if(picture.subject>camera.near){camera.far=picture.subject;camera.updateProjectionMatrix();layer(this.front,false);}else{r.clear();r.copyFramebufferToTexture(this.front);}}
    u.whole.value=this.whole;u.front.value=this.front??this.whole;u.mask.value=textures.mask??null;u.source.value=textures.source??null;u.overPicture.value=output==='picture';
    r.clear();r.render(this.blendScene,this.flat);
-  }finally{if(camera.far!==far){camera.far=far;camera.updateProjectionMatrix();}overlays.forEach((o,i)=>{o.visible=shown[i];});r.setClearColor(clear,alpha);r.autoClear=auto;}
+  }finally{this.volumeDepth.release(volumes);if(camera.far!==far){camera.far=far;camera.updateProjectionMatrix();}overlays.forEach((o,i)=>{o.visible=shown[i];});r.setClearColor(clear,alpha);r.autoClear=auto;}
   if(shown.some(Boolean)){// Handles and the grid stay on top of the picture.
    r.autoClear=false;try{r.clearDepth();for(const o of overlays)if(o.visible)r.render(o,camera);}finally{r.autoClear=auto;}}
  }
- dispose(){this.quad.dispose();this.depth.dispose();this.blend.dispose();this.whole?.dispose();this.front?.dispose();}
+ dispose(){this.volumeDepth.dispose();this.quad.dispose();this.depth.dispose();this.blend.dispose();this.whole?.dispose();this.front?.dispose();}
 }
