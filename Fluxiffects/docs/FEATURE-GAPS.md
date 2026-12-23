@@ -23,7 +23,7 @@ Evidence reviewed: `src/core.mjs`, `main.jsx`, `renderer.mjs`, `storage.mjs`, `a
 | Text | Partial: editable text, font family/weight/size/tracking and alignment | Per-character/range selectors, text-on-path, paragraph layout, rich mixed styles, variable font axes and font packaging | P1/P2 |
 | Shape authoring | Partial: rectangles/ellipses, fill/stroke and rounded corners | Pen tool, Bézier paths, compound shapes, groups, trim/repeat/merge paths and gradient editing | P1 |
 | Masks and mattes | Missing | Editable masks, feather/expansion, animated paths, alpha/luma track mattes and invert modes | P1 |
-| Blend/effects stack | Partial: common blend modes and a small Canvas-based blur/glow/color filter set | Adjustment layers, effect parameter animation UI, reusable effect presets, displacement, keying, distortion and a broader effect library | P1/P2 |
+| Blend/effects stack | Partial: common blend modes, a small Canvas-based blur/glow/color filter set, and the shared FluxFX [looks](LOOKS.md) with keyframes and presets | Adjustment layers, effects limited to an area, animation of the basic effects, displacement, keying, distortion and a broader effect library | P1/P2 |
 | Tracking and roto | Missing | Point/planar tracking, stabilization, camera tracking, assisted subject mattes, edge refinement and roto propagation | P2/P3 |
 | Paint and removal | Missing | Brush/clone stroke timing, object removal/content-aware fill, puppet deformation and pin tools | P3 |
 | Expressions and automation | Missing: inert AE expression metadata is retained, never executed | A bounded expression language, diagnostics, expression controls and an intentional scripting/plugin API | P2/P3 |

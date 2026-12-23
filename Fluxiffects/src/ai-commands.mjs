@@ -1,4 +1,5 @@
 import {createLayer, createBlankProject, getComp, parseProject, ANIMATABLE_PROPERTIES, EASINGS, SCENE3D_DEFAULTS, SCENE3D_RANGES, SCENE3D_ANIMATABLE} from './core.mjs';
+import {lookFrom} from './layer-look.mjs';
 
 export class AIEditError extends Error {
   constructor(message, status = 400) {super(message); this.name = 'AIEditError'; this.status = status; this.statusCode = status;}
@@ -53,7 +54,8 @@ function hashText(value) {
   for (let i = 0; i < value.length; i++) {const code = value.charCodeAt(i); a = Math.imul(a ^ code, 16777619); b = Math.imul(b ^ code, 2246822519);}
   return `${value.length.toString(36)}-${(a >>> 0).toString(16)}-${(b >>> 0).toString(16)}`;
 }
-const omitted = new Set(['aeMetadata', 'exchange', 'warnings', 'suiteSource']);
+// Looks are not sent: no command can change them, and a lookup table alone can exceed the request limit.
+const omitted = new Set(['aeMetadata', 'exchange', 'warnings', 'suiteSource', 'fx', 'fxOffset']);
 function structural(value, depth = 0) {
   if (depth > 24) reject('Project metadata is too deeply nested.');
   if (Array.isArray(value)) return value.map(item => structural(item, depth + 1));
@@ -188,7 +190,7 @@ export function applyProposal(project, proposal, options = {}) {
         for (const item of target.layers) if (item.id !== layer.id && descendants.has(item.id) && (item.locked || (mode === 'edit' && scope === 'selection' && !selected.has(item.id)))) reject('That transform would also move a locked or unselected descendant.');
     }
     if (command.type === 'updateLayer') {
-      Object.assign(layer, structuredClone(command.properties)); changes.push(`Update “${layer.name}”: ${Object.keys(command.properties).join(', ')}`);
+      Object.assign(layer, command.properties.start === undefined ? {} : lookFrom(layer, command.properties.start), structuredClone(command.properties)); changes.push(`Update “${layer.name}”: ${Object.keys(command.properties).join(', ')}`);
     } else if (command.type === 'deleteLayer') {
       if (target.layers.some(item => item.parentId === layer.id)) reject('Remove or explicitly reparent child layers before deleting their parent.');
       target.layers = target.layers.filter(item => item.id !== layer.id); changes.push(`Delete “${layer.name}”`);
