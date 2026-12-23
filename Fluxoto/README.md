@@ -15,6 +15,7 @@ A local layered image and graphic design studio in the FluxCreate suite. Start a
 - Effect stack on photo layers: exposure, curves, haze, white balance, color wheels, .cube lookup tables, glow, halation, lens blur, sharpen, vignette and grain. Reorder, turn off, blend, paint in or limit each one, save looks, and compare with the original by holding `\\` or with a split line. The source photo is never changed. Effects need WebGL 2; without it they stay in the project and the app says so. See [FluxFX](../FluxFX/README.md).
 - Smart Select (W): click or box a thing in a photo, choose how much, leave parts out, clean its edges, or find the main subject. The brush corrects any selection, also without AI, and always has the last word. The result works with masks, effects and the pixel tools.
 - Depth on photo layers: an AI estimate, your own depth picture, or a simple ground. It drives Depth blur (pick the focus in the photo), Depth haze, Living Light with shadows, and placing text or shapes behind things in the photo.
+- Look Match: choose a reference picture or another photo on the canvas, pick light, color or grain, and set the strength. It adds ordinary effects you can edit. It is measured on the device without AI.
 - The AI models run on the device after a download you agree to. Photos are not uploaded. See `../FluxFX/README.md`.
 - Crop by dragging a region; resize canvas with optional content scaling. Undo/redo keeps the last 40 edits.
 - Local PNG, JPEG, WebP, GIF (first frame), and SVG import by file picker, drag/drop, or paste. Images stay embedded in the saved project.
@@ -48,7 +49,7 @@ I sample canvas color · V move · W Smart Select · B brush · E eraser · T te
 
 Explicit document crop and “Scale layers with canvas” operations affect every layer, including locked layers, so the composition keeps its appearance. Layer tools and AI preserve individual locks; AI canvas edits never rescale layer contents.
 
-`node scripts/effects-smoke.mjs` drives the effect stack like a person, and `node scripts/effects-engine-smoke.mjs` compares every effect's preview, export and tiles. `node scripts/photo-tools-smoke.mjs` drives Smart Select, Depth and Living Light; `node scripts/ai-worker-smoke.mjs` checks the models alone. Both use real model files when `FLUX_MODELS` names a folder that holds them. Set `FLUX_BROWSER` to use a browser other than Edge.
+`node scripts/effects-smoke.mjs` drives the effect stack like a person, and `node scripts/effects-engine-smoke.mjs` compares every effect's preview, export and tiles. `node scripts/photo-tools-smoke.mjs` drives Smart Select, Depth and Living Light; `node scripts/look-match-smoke.mjs` drives Look Match; `node scripts/ai-worker-smoke.mjs` checks the models alone. Both use real model files when `FLUX_MODELS` names a folder that holds them. Set `FLUX_BROWSER` to use a browser other than Edge.
 
 ## Photoshop parser and verification
 

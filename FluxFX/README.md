@@ -54,6 +54,17 @@ A small preview shrinks the picture before the effects, and an export applies th
 
 `setDepth` sharpens the map along the edges of its source picture, so set the source first, and set the depth again when the source changes. `paintDepth` draws the map in gray, or as a mask of everything beyond a distance.
 
+## Look Match
+
+`match.mjs` measures two pictures and proposes ordinary effects that bring one towards the other: Curves for light, Color wheels for tint, Grain for noise. It is plain arithmetic, with no AI and no browser needs.
+
+```js
+const measure = data => ({pixels: samplePixels(data), grain: measureGrain(data, width, height)});
+const effects = proposeMatch(measure(photo), measure(reference), {parts: ['light', 'color'], strength: 70, name: 'sunset.jpg'});
+```
+
+It borrows overall tone and tint. It does not know what is in a picture, so a green meadow can tint a face green. Grain is only proposed when the calm parts of the reference are evenly noisy.
+
 ## The models
 
 `ai/models.mjs` is the only place that names models. `JOBS` says which model does which job, with and without a graphics card. To swap one, add an entry and change its job. A model with different inputs also needs a reader in `ai/worker.mjs`.
