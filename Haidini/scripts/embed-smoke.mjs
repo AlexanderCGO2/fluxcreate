@@ -60,6 +60,12 @@ try{
    // Browsers keep about 16 graphics contexts; leaking them would break the oldest one.
    for(let i=0;i<20;i++){const extra=make();extra.dispose();}r.push(['closed renderers free their graphics context',await scene.setProject(p).then(()=>shot({time:1,...size}))===first]);
    const pending=scene.render({time:9,...size}).then(()=>false,()=>true);scene.dispose();r.push(['closing stops a running render',await pending&&await scene.render({time:1,...size}).then(()=>false,()=>true)]);return r;},value);
+  // Hiding the basin must leave the water itself where it was, without starting the simulation again.
+  const water=project(app.projects.create(undefined,'water').project.id);result.push(...await other.evaluate(async p=>{
+   const scene=make(),size={width:320,height:180,camera:{position:[0,1,13],target:[0,-1,0]}},pixels=async(time=1)=>{const c=document.createElement('canvas');c.width=320;c.height=180;const x=c.getContext('2d');x.drawImage(await scene.render({time,...size}),0,0);return x.getImageData(0,0,320,180).data;};
+   const node=p.graph.nodes.find(n=>n.type==='water');node.params.obstacle=0;await scene.setProject(p);await pixels(.5);const shown=await pixels();node.params.showBasin=false;const Real=Worker;let started=0;window.Worker=class extends Real{constructor(...args){super(...args);started++;}};await scene.setProject(p);const hidden=await pixels();window.Worker=Real;
+   let gone=0,kept=0,added=0;for(let i=3;i<shown.length;i+=4){if(shown[i]>0&&hidden[i]===0)gone++;if(hidden[i]>0)kept++;if(hidden[i]>shown[i])added++;}
+   node.params.showBasin=true;await scene.setProject(p);const back=await pixels();scene.dispose();return [['the basin can be hidden while the water stays',gone>200&&kept>200&&added===0],['showing it again gives the same picture, without a new simulation',started===0&&back.every((v,i)=>v===shown[i])]];},water));
   for(const [name,ok] of result){assert.ok(ok,name);pass(name);}
  }
  assert.deepEqual(errors,[]);pass('no browser errors');
