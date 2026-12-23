@@ -29,7 +29,6 @@ Jumping back calculates the simulation again from its beginning, which takes lon
 - A simulation does not react to the footage: smoke does not light it, water does not mirror it, and nothing bounces off things in the picture.
 - The camera is not tracked. On a moving shot, keyframes have to keep a simulation in place.
 - Weaving into a scene by depth is only available for photos in FluxFoto.
-- 3D type turns in whole degrees, so a very slow turn moves in small steps.
 - Motion exchange (`.flux.md`) and EDL leave simulations out, and say so.
 - Speed has not been measured on a graphics card.
 

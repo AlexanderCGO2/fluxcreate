@@ -1,0 +1,14 @@
+.viewport-canvas>canvas{grid-area:1/1}
+.look-canvas{pointer-events:none}
+.look-panel{--fx-soft:var(--secondary);--selected:var(--accent-soft);--blue:var(--accent);--panel2:var(--surface-secondary);--input:var(--field);padding:0;margin:0;border:0}
+[data-theme=dark] .look-panel{--fx-soft:var(--secondary)}
+.look-panel .fx-dial.with-keys{grid-template-columns:minmax(0,1fr) 50px 24px;gap:6px}
+.look-panel .fx-key{padding:0;min-height:28px;width:24px;color:var(--fx-soft)}
+.look-panel .fx-key[aria-pressed=true]{background:transparent;color:var(--accent)}
+.look-panel .fx-keys button{padding:0;width:26px;min-height:26px}
+.look-panel .fx-name strong svg{margin-left:6px;color:var(--accent)}
+.look-panel .fx-body{padding:4px 8px 8px 12px}
+.look-files{display:flex;flex-direction:column;align-items:flex-start;margin-top:8px}
+/* Four tabs fit the narrowest inspector without their icons. */
+.studio .inspector-tabs button{flex:1;padding-inline:6px}
+.inspector-tabs button svg{display:none}
