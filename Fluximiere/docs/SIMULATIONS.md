@@ -28,7 +28,7 @@ Jumping back calculates the simulation again from its beginning, which takes lon
 - Real-time WebM export refuses simulations. The precise exports support them.
 - A simulation does not react to the footage: smoke does not light it, water does not mirror it, and nothing bounces off things in the picture.
 - The camera is not tracked. On a moving shot, keyframes have to keep a simulation in place.
-- Weaving into a scene by depth is only available for photos in FluxFoto.
+- Weaving a simulation into a scene by depth is only available for photos in FluxFoto.
 - Motion exchange (`.flux.md`) and EDL leave simulations out, and say so.
 - Speed has not been measured on a graphics card.
 

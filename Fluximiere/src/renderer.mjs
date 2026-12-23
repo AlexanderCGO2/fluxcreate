@@ -1,7 +1,9 @@
 import {hasMedia,mediaSource,openMediaURL} from './local-media.mjs';
 import {AudioStore,renderAudioMix} from './audio.mjs';
 import {heldTime,clipShows,clipSourceTime,sourceReadTime,followClock} from './frame-time.mjs';
-import {showsEffects} from './effects.mjs';
+import {showsEffects,canHaveDepth} from './effects.mjs';
+import {depthPicture} from './depths.mjs';
+import {outlineIndex} from './areas.mjs';
 import {SceneStage,sceneSize} from './scene-stage.mjs';
 import {EffectStage,changesNothing,LONGEST} from './effect-renderer.mjs';
 // The last paused position requested from each element. Browsers may report a rounded currentTime, so comparing against it alone could seek forever.
@@ -85,12 +87,13 @@ export function drawFrame(ctx,project,time,pool,{playing=false,speed=1,silent=fa
   const upcoming=playing&&pool?project.clips.filter(c=>['video','image','scene'].includes(c.type)&&!clipShows(c,time,fps)&&c.start>time&&c.start-time<PREPARE*speed).sort((a,b)=>a.start-b.start).slice(0,MAX_PREPARED):[];
   pool?.pruneActive(project,time,upcoming);
   const {width:w,height:h}=project,sx=ctx.canvas.width/w,sy=ctx.canvas.height/h;ctx.save();ctx.setTransform(sx,0,0,sy,0,0);ctx.globalAlpha=1;ctx.fillStyle=project.background;ctx.fillRect(0,0,w,h);
-  let problem='';const stage=pool?.effects;
+  let problem='';const stage=pool?.effects,depths=new Map((project.depths??[]).map(d=>[d.assetId,d]));
   const withEffects=(clip,options)=>{
-    if(!stage||!showsEffects(clip))return false;
+    const measured=canHaveDepth(clip)?depths.get(clip.assetId):null;if(!stage||!showsEffects(clip,!!measured))return false;
     // There is no use in more pixels than the frame or the footage has.
     const most=Math.max(ctx.canvas.width,ctx.canvas.height,options.long??0),wide=options.w*sx,tall=options.h*sy,size=Math.min(1,most/Math.max(wide,tall))*detail;
-    try{stage.draw(ctx,clip,{time,fps,outlines:project.outlines,sourceTime:clipSourceTime(clip,time),exact:!playing||strict,...options,width:Math.max(1,Math.round(wide*size)),height:Math.max(1,Math.round(tall*size))});return true;}
+    const sourceTime=clipSourceTime(clip,time);
+    try{stage.draw(ctx,clip,{time,fps,outlines:project.outlines,depth:measured?depthPicture(measured,clip.type==='image'?0:outlineIndex(measured,sourceTime)):null,sourceTime,exact:!playing||strict,...options,width:Math.max(1,Math.round(wide*size)),height:Math.max(1,Math.round(tall*size))});return true;}
     catch(error){if(strict)throw error;problem=error.message;return false;}
   };
   const active=new Set(),assets=new Map(project.assets.map(a=>[a.id,a]));const ordered=[...project.clips].sort((a,b)=>Number(a.track.slice(1))-Number(b.track.slice(1)));

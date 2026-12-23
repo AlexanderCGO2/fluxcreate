@@ -23,8 +23,8 @@ const server=await serve(0),browser=await chromium.launch({...(executablePath?{e
  ...(part==='model'?['--disable-features=LocalNetworkAccessChecks']:[])]});
 const page=await browser.newPage({viewport:{width:1600,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
 const failures=[],check=async(name,run)=>{try{const note=await run();console.log('PASS',name,note?`(${note})`:'');}catch(error){failures.push(name);console.log('FAIL',name,'\n    ',error.message.split('\n').slice(0,14).join('\n     '));}};
-// The parts do not depend on each other: --part=picture, copies, panel, areas or scenes runs one of them.
-// --part=model follows a real shot with the real selection model. It needs FLUX_MODELS (the model files) and FLUX_SHOT (a video), and FLUX_CLICK=across,down.
+// The parts do not depend on each other: --part=picture, copies, panel, areas, depth or scenes runs one of them.
+// --part=model follows a real shot with the real selection model. It needs FLUX_MODELS (the model files) and FLUX_SHOT (a video), and FLUX_CLICK=across,down. Without FLUX_CLICK it finds the depth of the shot instead.
 const W=320,H=180,FPS=30;
 const key=(time,value,ease='linear')=>({time,value,ease}),stack=(...effects)=>({version:1,effects}),fx=(name,settings,more={})=>newEffect(name,{settings,...more});
 const footage=(src,extra={})=>({id:'src',type:'video',name:'numbers',src,width:W,height:H,duration:4,fps:FPS,...extra});
@@ -172,7 +172,7 @@ try{
 
  // Areas: a disc crosses the picture, and the shot changes on frame 45.
  const disc=i=>[60+i*3,90+Math.round(Math.sin(i/8)*20)];
- if(runs('areas')){
+ if(runs('areas')||runs('depth')){
  const moving=await page.evaluate(async()=>{const {api}=fxTest,canvas=document.createElement('canvas');canvas.width=320;canvas.height=180;const x=canvas.getContext('2d'),target=new api.BufferTarget(),output=new api.Output({format:new api.WebMOutputFormat(),target}),video=new api.CanvasSource(canvas,{codec:'vp8',quality:new api.Quality({bitrate:6e6}),keyFrameInterval:1});output.addVideoTrack(video,{frameRate:30});await output.start();
   for(let i=0;i<60;i++){const g=x.createLinearGradient(0,0,320,180);(i<45?['#305060','#507050']:['#604020','#806040']).forEach((c,k)=>g.addColorStop(k,c));x.fillStyle=g;x.fillRect(0,0,320,180);x.fillStyle='#c02090';x.beginPath();x.arc(60+i*3,90+Math.round(Math.sin(i/8)*20),24,0,7);x.fill();await video.add(i/30,1/30);}video.close();await output.finalize();
   return new Promise(resolve=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.readAsDataURL(new Blob([target.buffer],{type:'video/webm'}));});});
@@ -180,6 +180,7 @@ try{
  // Mean brightness at the disc and in the corner farthest from it.
  const probe=(project,frames)=>page.evaluate(async([p,frames,spots])=>{const out=[];for(let k=0;k<frames.length;k++){const s=await fxTest.still(p,frames[k]/30),[x,y]=spots[k];out.push([fxTest.mean(s,x-8,y-8,16,16),fxTest.mean(s,x<160?280:0,150,30,25)]);}return out;},[project,frames,frames.map(disc)]);
  const near=(a,b,d,what)=>assert.ok(Math.abs(a-b)<=d,`${what}: ${a} against ${b}`);
+ if(runs('areas')){
  await check('a shape that moves with keyframes limits an effect, the same in the monitor, a still and a movie',async()=>{
   const area={shape:'ellipse',feather:20,settings:{x:19,y:50,width:22,height:40,rotation:0},keyframes:{x:[key(0,60/3.2),key(59/30,237/3.2)]}},p=scene([video('shot',0,60,0,{fx:stack({...fx('exposure',{stops:1.5}),area})})]);
   const frames=[0,20,40],a=await probe(plain,frames),b=await probe(p,frames);frames.forEach((f,k)=>{assert.ok(b[k][0]>a[k][0]+40,`frame ${f}: ${b[k]} against ${a[k]}`);near(b[k][1],a[k][1],.5,`corner on frame ${f}`);});
@@ -237,6 +238,50 @@ try{
   await smoke.getByRole('combobox',{name:'What it goes behind'}).selectOption('');assert.equal((await saved()).outlines?.length??0,0);
  });
  }
+ if(runs('depth')){
+ // Stands in for the model: the disc is near, the rest runs away to the top. After the cut every number is on another scale, as with the real model.
+ const stub=`let n=0;onmessage=async({data:d})=>{if(d.cancel)return;let result=true;if(d.step==='status')result={ready:true,bytes:0,name:'Stand-in',by:'the test',licence:'MIT',device:'cpu'};
+  if(d.step==='depth'){await new Promise(r=>setTimeout(r,25));const w=196,h=112,c=new OffscreenCanvas(w,h),x=c.getContext('2d');x.drawImage(d.bitmap,0,0,w,h);const p=x.getImageData(0,0,w,h).data,late=p[0]>p[2];
+   result={values:Float32Array.from({length:w*h},(_,i)=>(p[i*4]-p[i*4+1]>90?9:Math.floor(i/w)/h*4)*(late?3:1)+(late?50:0)),width:w,height:h,name:'Stand-in'};}
+  postMessage({id:d.id,result});};`;
+ await page.route('**/ai-worker.js',route=>route.fulfill({contentType:'text/javascript',body:stub}));await page.goto(page.url());await page.locator('.sequence-loading-veil').waitFor({state:'hidden'});
+ await page.evaluate(async([s])=>{const api=await import(s);globalThis.fxStill=async(p,t)=>{const b=await createImageBitmap(await api.exportStill(p,t)),c=document.createElement('canvas');c.width=b.width;c.height=b.height;const x=c.getContext('2d');x.drawImage(b,0,0);return x.getImageData(0,0,c.width,c.height);};globalThis.fxApi=api;},[script]);
+ const saved=()=>page.evaluate(()=>new Promise(resolve=>setTimeout(()=>{const r=indexedDB.open('fluxcreate-local');r.onsuccess=()=>{const g=r.result.transaction('projects').objectStore('projects').get('fluximiere-project-v1');g.onsuccess=()=>{r.result.close();resolve(g.result);};};},700)));
+ // The stored project keeps footage apart, so its effects and depth are tried on the same edit with its footage.
+ const withFootage=p=>validateProject({...plain,clips:[{...plain.clips[0],fx:p.clips[0].fx}],depths:p.depths});
+ const spots=(p,frames)=>page.evaluate(async([p,frames,discs])=>{const out=[];for(let k=0;k<frames.length;k++){const s=await fxStill(p,frames[k]/30),mean=(a,b,w,h)=>{let sum=0;for(let y=b;y<b+h;y++)for(let x=a;x<a+w;x++)for(let c=0;c<3;c++)sum+=s.data[(y*s.width+x)*4+c];return sum/(w*h*3);},[u,v]=discs[k];out.push([mean(u-8,v-8,16,16),mean(u<160?270:10,4,30,20)]);}return out;},[p,frames,frames.map(disc)]);
+ const effects=page.getByRole('region',{name:'Effects'}),undo=page.getByRole('button',{name:'Undo'}),depth=effects.getByRole('group',{name:'Depth',exact:true}).first(),frames=[0,20,44,45,59],plainSpots=await spots(plain,frames);
+ await open(plain);await toStart();await page.getByRole('button',{name:'Clip: shot',exact:true}).click();
+ await check('stopping keeps the depth found so far, and the rest is found later on the same scale',async()=>{
+  await effects.getByRole('button',{name:'Add effect'}).click();await effects.getByRole('button',{name:'Depth haze'}).click();await effects.getByText('Needs the depth of the footage').waitFor();
+  await depth.getByRole('button',{name:'Find depth'}).click();await depth.getByText(/Finding depth: \d+ of 60/).waitFor();await page.waitForFunction(()=>/: (1\d|2\d) of/.test(document.querySelector('[role=group][aria-label=Depth] p')?.textContent??''));await shot('depth-finding');await depth.getByRole('button',{name:'Stop and keep'}).click();
+  await depth.getByText(/Depth found for \d+ of 60 pictures/).waitFor();const part=(await saved()).depths[0];assert.ok(part.shots[0].frames.length>5&&part.shots[0].frames.length<45);
+  await depth.getByRole('button',{name:'Find the rest'}).click();await depth.getByText('Depth found for the whole clip').waitFor({timeout:60000});const p=await saved();assert.equal(p.version,6);
+  assert.deepEqual(p.depths[0].shots.map(s=>[s.first,s.frames.length]),[[0,45],[45,15]]);await shot('depth-haze');return `${Math.round(p.depths[0].shots.reduce((n,s)=>n+s.frames.join('').length,0)/60)} characters a picture`;
+ });
+ await check('mist gathers behind the disc and leaves the disc alone, on both sides of the cut',async()=>{
+  const lit=withFootage(await saved()),b=await spots(lit,frames);frames.forEach((f,k)=>{near(b[k][0],plainSpots[k][0],4,`disc on frame ${f}`);assert.ok(Math.abs(b[k][1]-plainSpots[k][1])>15,`top on frame ${f}: ${b[k]} from ${plainSpots[k]}`);});
+ });
+ await check('monitor, still and movie show the same depth on every picture',async()=>{
+  const p=withFootage(await saved());await open(p);await toStart();const worst=[];for(let i=0;i<60;i++){if(i)await page.keyboard.press('ArrowRight');if(![0,7,30,44,45,58].includes(i))continue;
+   worst.push(await page.evaluate(async([p,t])=>{let last=null,same=0;const c=document.querySelector('.monitor-wrap canvas'),read=()=>c.getContext('2d').getImageData(0,0,c.width,c.height).data;for(let i=0;i<150&&same<5;i++){await new Promise(r=>setTimeout(r,30));const now=read();same=last&&now.every((v,i)=>v===last[i])?same+1:0;last=now;}const s=(await fxStill(p,t)).data;let max=0;if(s.length!==last.length)throw Error('Sizes differ');for(let i=0;i<s.length;i++)max=Math.max(max,Math.abs(s[i]-last[i]));return max;},[p,i/30]));}
+  assert.ok(Math.max(...worst)<=1,`largest differences ${worst}`);
+  const means=await page.evaluate(async p=>{const blob=await fxApi.exportWebM(p,()=>{}),input=new fxApi.Input({source:new fxApi.BlobSource(blob),formats:fxApi.ALL_FORMATS}),track=await input.getPrimaryVideoTrack(),out=[];let i=0;for await(const item of new fxApi.CanvasSink(track).canvases()){if(i%9===0){const m=item.canvas.getContext('2d').getImageData(0,0,320,180).data,s=(await fxStill(p,i/30)).data;let sum=0;for(let k=0;k<s.length;k++)sum+=Math.abs(m[k]-s[k]);out.push(sum/s.length);}i++;}input.dispose();return out;},p);
+  assert.equal(means.length,7);assert.ok(Math.max(...means)<6,`${means}`);return `monitor within ${Math.max(...worst)} of 255`;
+ });
+ await check('a click on the monitor chooses what is sharp',async()=>{
+  await open(plain);await toStart();await page.getByRole('button',{name:'Clip: shot',exact:true}).click();await effects.getByRole('button',{name:'Add effect'}).click();await effects.getByRole('button',{name:'Depth blur'}).click();
+  await depth.getByRole('button',{name:'Find depth'}).click();await depth.getByText('Depth found for the whole clip').waitFor({timeout:60000});const focus=async()=>(await saved()).clips[0].fx.effects[0].settings.focus,b=await page.locator('.monitor-wrap canvas').boundingBox(),click=([x,y])=>page.mouse.click(b.x+x/W*b.width,b.y+y/H*b.height);
+  await depth.getByRole('button',{name:'Choose what is sharp'}).click();await click([280,6]);const far=await focus();assert.ok(far>93,`far: ${far}`);
+  await depth.getByRole('button',{name:'Choose what is sharp'}).click();await click(disc(0));const close=await focus();assert.ok(close<5,`near: ${close}`);await shot('depth-blur');
+ });
+ await check('Living Light follows the shapes, and removing depth can be undone',async()=>{
+  await effects.getByRole('button',{name:'Remove Depth blur'}).click();await effects.getByRole('button',{name:'Add effect'}).click();await effects.getByRole('button',{name:'Living Light'}).click();await depth.getByText('Depth found for the whole clip').waitFor();await shot('depth-light');
+  const p=await saved(),change=await page.evaluate(async([a,b])=>{const x=(await fxStill(a,.5)).data,y=(await fxStill(b,.5)).data;let sum=0;for(let i=0;i<x.length;i++)sum+=Math.abs(x[i]-y[i]);return sum/x.length;},[withFootage(p),withFootage({...p,depths:undefined})]);assert.ok(change>.5,`${change}`);
+  await depth.getByRole('button',{name:'Remove depth'}).click();assert.ok(!(await saved()).depths);await undo.click();assert.equal((await saved()).depths.length,1);return `relief and shadows change the picture by ${change.toFixed(1)} of 255 on average`;
+ });
+ }
+ }
  if(runs('scenes')){
  // Smoke, sparks, water and 3D type as clips. The outline is a box at the left, standing in for something that was selected.
  const run=(kind,start,frames,extra={},more={})=>{const {version,place,settings}=newScene(kind,more);return makeClip('scene',{id:kind,name:kind,track:'V2',start:start/FPS,duration:frames/FPS,sourceIn:1,x:W/2,y:H/2,width:W,height:H,...extra,scene:{version,kind,place,settings,...extra.scene}});};
@@ -280,11 +325,17 @@ try{
  }
  if(runs('model')){
  const {serveModels}=await import('../../Fluxoto/scripts/ai-models.mjs'),models=await serveModels(process.env.FLUX_MODELS);
- try{await check('the real model selects and follows',async()=>{
+ const job=process.env.FLUX_CLICK?'select':'depth';
+ try{await check(job==='select'?'the real model selects and follows':'the real model finds depth',async()=>{
   const data=await fs.readFile(process.env.FLUX_SHOT),url=`data:video/${process.env.FLUX_SHOT.split(".").at(-1)};base64,${data.toString('base64')}`,info=await page.evaluate(async url=>{const input=new fxTest.api.Input({source:new fxTest.api.BlobSource(await (await fetch(url)).blob()),formats:fxTest.api.ALL_FORMATS}),t=await input.getPrimaryVideoTrack(),out={width:t.displayWidth,height:t.displayHeight,duration:await input.computeDuration(),fps:(await t.computePacketStats()).averagePacketRate};input.dispose();return out;},url);
   await page.route('**/ai-worker.js',async route=>route.fulfill({contentType:'text/javascript',body:models.rewrite(await fs.readFile(`${root}dist/ai-worker.js`,'utf8'))}));
-  const duration=Math.round(info.duration*info.fps)/info.fps,shotProject=validateProject({...createProject(),width:info.width,height:info.height,fps:Math.round(info.fps),duration,name:'Following',assets:[{id:'src',type:'video',name:'shot',src:url,...info,duration,fps:Math.round(info.fps)}],clips:[makeClip('video',{id:'shot',name:'shot',assetId:'src',start:0,duration,x:info.width/2,y:info.height/2,width:info.width,height:info.height,muted:true,fx:stack({...fx('exposure',{stops:-2.5}),area:{shape:'ellipse'}})})]});
+  const duration=Math.round(info.duration*info.fps)/info.fps,shotProject=validateProject({...createProject(),width:info.width,height:info.height,fps:Math.round(info.fps),duration,name:'Following',assets:[{id:'src',type:'video',name:'shot',src:url,...info,duration,fps:Math.round(info.fps)}],clips:[makeClip('video',{id:'shot',name:'shot',assetId:'src',start:0,duration,x:info.width/2,y:info.height/2,width:info.width,height:info.height,muted:true,fx:job==='depth'?null:stack({...fx('exposure',{stops:-2.5}),area:{shape:'ellipse'}})})]});
   await page.goto(page.url());await page.locator('.sequence-loading-veil').waitFor({state:'hidden'});await open(shotProject);await toStart();await page.getByRole('button',{name:'Clip: shot',exact:true}).click();
+  if(job==='depth'){
+   const effects=page.getByRole('region',{name:'Effects'}),depth=effects.getByRole('group',{name:'Depth',exact:true});await effects.getByRole('button',{name:'Add effect'}).click();await effects.getByRole('button',{name:'Depth haze'}).click();
+   await depth.getByRole('button',{name:'Find depth'}).click();const ask=page.getByRole('button',{name:'Download'}),began=Date.now();await ask.or(depth.getByText(/Finding depth:/)).first().waitFor({timeout:60000});if(await ask.isVisible()){await shot('model-depth-ask');await ask.click();}
+   await depth.getByText('Depth found for the whole clip').waitFor({timeout:1500000});await shot('model-depth');return `${((Date.now()-began)/1000).toFixed(0)} s with the download, for ${Math.round(info.duration*info.fps)} pictures`;
+  }
   const effects=page.getByRole('region',{name:'Effects'}),[across,down]=process.env.FLUX_CLICK.split(',').map(Number);await effects.locator('.fx-name').first().click();await effects.getByRole('combobox',{name:'Where Exposure applies'}).selectOption('select');
   await shot('model-ask');await page.getByRole('button',{name:'Download'}).click();await page.getByText('Studying the picture').waitFor({timeout:120000});const b=await page.locator('.monitor-wrap canvas').boundingBox();let began=Date.now();await page.mouse.click(b.x+b.width*across,b.y+b.height*down);
   await page.getByText('Click to add or leave out more').waitFor({timeout:300000});const first=Date.now()-began;await page.getByRole('button',{name:'Larger',exact:true}).click();await shot('model-select');await page.getByRole('button',{name:'Use selection'}).click();

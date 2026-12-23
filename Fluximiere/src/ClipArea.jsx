@@ -77,7 +77,7 @@ function Picker({monitor,bar,project,clip,asset,index,fps,start,onUse,onCancel,o
       <div className="smart-tools"><button type="button" disabled={steps.length<2||!!busy} onClick={()=>setSteps(steps.slice(0,-1))}><Undo2 size={15}/>Step back</button><button type="button" onClick={onCancel}><X size={15}/>Cancel</button><button type="button" className="smart-done" disabled={!!busy||!shown||steps.length<2} onClick={()=>onUse(outlineOf(step.scores))}><Check size={15}/>Use selection</button></div></div>,bar)}</>;
 }
 
-const clock=(seconds)=>seconds<90?`about ${Math.max(5,Math.round(seconds/5)*5)} seconds left`:`about ${Math.round(seconds/60)} minutes left`;
+export const clock=(seconds)=>seconds<90?`about ${Math.max(5,Math.round(seconds/5)*5)} seconds left`:`about ${Math.round(seconds/60)} minutes left`;
 /** Selecting something in the footage and following it, for whatever uses the outline. `clip` is the footage.
  *  from and to limit the following to the part of the clip that is needed. `picking` is {fix} while someone selects. */
 export function OutlineTools({clip,outline,project,monitor,bar,time,fps,disabled,outside,from=clip.start,to=lastMoment(clip,fps),picking,setPicking,onMade,onFrames,onSeek,onBusy,onError}){
