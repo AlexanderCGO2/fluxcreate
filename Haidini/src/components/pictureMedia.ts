@@ -35,6 +35,11 @@ export type OpenMedia={hash:string;image:HTMLCanvasElement|HTMLVideoElement;widt
  follow:(time:number,playing:boolean,fps:number)=>boolean;
  /** Land on the exact frame shown at `time`; exports wait for this. */
  seek:(time:number,fps:number)=>Promise<void>;close:()=>void};
+/** A cut-out carries its mask as transparency; a matte carries it as brightness. Turns either into brightness. */
+export function readCutout(canvas:HTMLCanvasElement,context:CanvasRenderingContext2D){
+ const data=context.getImageData(0,0,canvas.width,canvas.height),p=data.data;let cutout=false;for(let i=3;i<p.length;i+=4)if(p[i]<255){cutout=true;break;}
+ if(cutout){for(let i=0;i<p.length;i+=4){p[i]=p[i+1]=p[i+2]=p[i+3];p[i+3]=255;}context.putImageData(data,0,0);}
+}
 export async function openMedia(media:PictureMedia,role:'source'|'mask'|'depth'):Promise<OpenMedia>{
  const file=await transact<Blob|undefined>('readonly',store=>store.get(media.hash));
  if(!file)throw new MissingMedia('“'+media.name+'” is not stored in this browser. Choose the file again in Picture.');
@@ -42,10 +47,7 @@ export async function openMedia(media:PictureMedia,role:'source'|'mask'|'depth')
   const bitmap=await createImageBitmap(file).catch(()=>{throw new Error(unreadable);}),scale=Math.min(1,MAX_TEXTURE/Math.max(bitmap.width,bitmap.height)),canvas=document.createElement('canvas');
   canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
   const context=canvas.getContext('2d',{willReadFrequently:role==='mask'})!;context.imageSmoothingQuality='high';context.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
-  if(role==='mask'){// A cut-out carries its mask as transparency; a matte carries it as brightness.
-   const data=context.getImageData(0,0,canvas.width,canvas.height),p=data.data;let cutout=false;for(let i=3;i<p.length;i+=4)if(p[i]<255){cutout=true;break;}
-   if(cutout){for(let i=0;i<p.length;i+=4){p[i]=p[i+1]=p[i+2]=p[i+3];p[i+3]=255;}context.putImageData(data,0,0);}
-  }
+  if(role==='mask')readCutout(canvas,context);
   return {hash:media.hash,image:canvas,width:canvas.width,height:canvas.height,follow:()=>false,seek:async()=>{},close:()=>{canvas.width=canvas.height=1;}};
  }
  const url=URL.createObjectURL(file);let video:HTMLVideoElement;try{video=await openVideo(url);}catch(e){URL.revokeObjectURL(url);throw e;}
