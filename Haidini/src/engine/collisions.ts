@@ -3,7 +3,7 @@ import { animatedValue, type AnimationTrack } from './animation.ts';
 export type ColliderSpec={nodeId:string;params:Params};
 export type Collider={shape:string;x:number;y:number;z:number;radius:number;half:[number,number,number]};
 export type EmissionSource={nodeId:string;params:Params;shape?:'sphere'|'box';points?:Float32Array;normals?:Float32Array;origins?:Float32Array;glyphs?:Uint16Array;animations?:Params[]};
-export type SimulationConfig={gpuCloudVolume?:boolean;colliders?:ColliderSpec[];source?:EmissionSource;tracks?:AnimationTrack[];origin?:{nodeId:string;params:Params}};
+export type SimulationConfig={gpuCloudVolume?:boolean;colliders?:ColliderSpec[];source?:EmissionSource;tracks?:AnimationTrack[];origin?:{nodeId:string;params:Params};/** Where simulation.worker.js is served. */workerURL?:string|URL};
 export function resolveColliders(config:SimulationConfig,time:number):Collider[]{const tracks=config.tracks||[],origin=config.origin,offset=(axis:string)=>origin?Number(animatedValue(tracks,origin.nodeId,axis,time,Number(origin.params[axis]||0))):0;return (config.colliders||[]).map(c=>{const value=(key:string)=>Number(animatedValue(tracks,c.nodeId,key,time,Number(c.params[key]))),scale=value('scale');return {shape:String(c.params.shape),x:value('x')-offset('x'),y:value('y')-offset('y'),z:value('z')-offset('z'),radius:value('radius')*scale,half:[value('width')*scale/2,value('height')*scale/2,value('depth')*scale/2]};});}
 export function collideShapes(p:Float32Array,k:number,radius:number,colliders:Collider[],velocity?:Float32Array,bounce=0,friction=0){
  for(const c of colliders){const dx=p[k]-c.x,dy=p[k+1]-c.y,dz=p[k+2]-c.z;let nx=0,ny=0,nz=0,depth=0;

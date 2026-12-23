@@ -5,3 +5,7 @@
 [data-theme="dark"]{--flux-recovery-bg:#342e22;--flux-recovery-ink:#edce98}
 .flux-recovery-notice{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:16px 24px;background:var(--flux-recovery-bg);color:var(--flux-recovery-ink);border-bottom:1px solid #a9833e44;font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;flex-shrink:0}
 .flux-recovery-notice strong{font-size:14px}.flux-recovery-notice p{margin:4px 0 0;max-width:740px}.flux-recovery-actions{display:flex;gap:8px;flex-wrap:wrap}.flux-recovery-actions button{font:inherit;color:inherit;background:transparent;border:1px solid #a9833e66;padding:8px 12px;border-radius:9px;cursor:pointer;white-space:nowrap}.flux-recovery-actions button:focus-visible{outline:2px solid currentColor;outline-offset:2px}@media(max-width:850px){.flux-recovery-notice{align-items:flex-start;flex-direction:column;gap:10px;padding:12px 16px}}
+/* The title keeps its own column, so it stays centred while there is room and never runs under the header buttons. */
+.fc-header{display:grid;grid-template-columns:minmax(max-content,1fr) minmax(96px,260px) minmax(max-content,1fr)}
+.fc-brand{grid-column:1;justify-self:start}.fc-document{grid-column:2;position:static;transform:none;width:auto;min-width:0}.fc-document input{text-overflow:ellipsis}.fc-document small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fc-header-actions{grid-column:3;justify-self:end}
+@media(max-width:1200px){.fc-header{grid-template-columns:minmax(max-content,1fr) 0 minmax(max-content,1fr)}}

@@ -1,4 +1,5 @@
 /* Keep the suite header and the server-backed scene picker. */
+.studio .fc-header{display:flex}
 .studio .fc-brand{flex-shrink:0}
 .studio .fc-document{position:static;transform:none;width:auto;max-width:400px;min-width:160px;flex:1;display:block;margin:0 auto}
 .studio .project-picker{width:100%;min-width:0;gap:6px;border:1px solid var(--border);border-radius:8px;padding:3px;background:var(--field)}

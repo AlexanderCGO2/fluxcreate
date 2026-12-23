@@ -11,3 +11,12 @@ test('canvas crop keeps document coordinates and resize scales all geometry',()=
 
 test('adjustment values survive motion exchange without shifting neutral',()=>{const p=m.createDemoProject();p.layers[0].brightness=120;p.layers[0].contrast=85;p.layers[0].saturation=0;const motion=m.toMotion(p);const fx=Object.fromEntries(motion.compositions[0].layers[0].effects.map(e=>[e.type,e.amount]));assert.equal(fx.brightness,120);assert.equal(fx.contrast,85);assert.equal(fx.saturate,0);const back=m.fromMotion(motion).project.layers[0];assert.equal(back.brightness,120);assert.equal(back.contrast,85);assert.equal(back.saturation,0);});
 test('AI rejects unknown command keys and canvas edits preserve locked layer coordinates',()=>{const p=m.createDemoProject();p.layers[0].locked=true;assert.throws(()=>m.applyAICommands(p,[{type:'deleteLayer',id:p.layers[1].id,extra:true}]));const next=m.applyAICommands(p,[{type:'updateCanvas',values:{width:800}}]);assert.deepEqual(next.layers[0],p.layers[0]);});
+test('simulations are kept with their settings and mark the file as version 3',async()=>{
+  const {validateProject,newLayer}=m,{newScene}=await import('../../FluxFX/scenes.mjs'),{choosePhoto,insertScene,sceneLayer}=await import('../src/scene-object.mjs');
+  const base={format:'fluxoto-project',version:1,id:'p',name:'P',width:900,height:600,background:'#ffffff'},png='data:image/png;base64,AAAA',photo=newLayer('image',{id:'photo',src:png,x:10,y:20,width:800,height:500,rotation:5}),title=newLayer('text',{id:'title'});
+  const plain=validateProject({...base,layers:[title,photo]});assert.equal(plain.version,1);assert.equal(choosePhoto(plain,'title').id,'photo');
+  const layer=sceneLayer(plain,'smoke',choosePhoto(plain,'photo')),placed=validateProject(insertScene(plain,{...layer,src:png}));
+  assert.equal(placed.version,3);assert.deepEqual(placed.layers.map(l=>l.id),['title',layer.id,'photo']);assert.deepEqual([placed.layers[1].x,placed.layers[1].width,placed.layers[1].rotation],[10,800,5]);
+  assert.deepEqual(validateProject(JSON.parse(JSON.stringify(placed))),placed);assert.equal(choosePhoto(placed,layer.id).id,'photo');
+  assert.throws(()=>validateProject({...base,layers:[{...title,scene:newScene('type')}]}));assert.throws(()=>validateProject({...base,layers:[{...photo,scene:{version:1,kind:'smoke',order:'subject'}}]}));
+});

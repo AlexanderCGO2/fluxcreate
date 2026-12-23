@@ -1,5 +1,6 @@
 import {RoutingProvenance} from './RoutingProvenance.jsx';
-import React,{useEffect,useRef,useState} from 'react';
+import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {createPortal} from 'react-dom';
 import {Sparkles,X,Square,ArrowUp,Check} from 'lucide-react';
 import {connectEditorMcp} from '../../FluxLab/src/mcp-client.mjs';
 import {apiURL, isPublicDemo} from './hosting.mjs';
@@ -57,8 +58,11 @@ function ConnectedAIHelper({appId,adapter,disabledReason=''}){
   }catch(e){setError(e.message);}finally{applying.current=false;setBusy(false);}}
  const summary=review?.asset?'Review generated '+review.asset.kind:review?.result?.summary||review?.result?.patch?.summary||'Review editable proposal';
  const canApply=review&&(review.asset||review.preview!=null)&&review.action!=='explain';
+ // Editors have controls in every corner, so the closed helper sits in the header when there is one.
+ const [dock,setDock]=useState(null);useLayoutEffect(()=>setDock(document.querySelector('.fc-header-actions,.app-header .header-actions')));
+ const launcher=<button ref={trigger} className={dock?'fc-floating-ai-trigger is-docked':'fc-floating-ai-trigger'} aria-label="Open floating AI helper" title="AI helper" onClick={()=>{setError('');setOpen(true);}}><Sparkles size={dock?15:18}/><span>AI helper</span></button>;
  return <div className="fc-floating-ai" onKeyDown={e=>{e.stopPropagation();if(e.key==='Escape'&&open){e.preventDefault();if(!applying.current)close();}}}>
-  {!open?<button ref={trigger} className="fc-floating-ai-trigger" aria-label="Open floating AI helper" onClick={()=>{setError('');setOpen(true);}}><Sparkles size={18}/><span>AI helper</span></button>:<aside role="dialog" aria-label="AI helper" className="fc-floating-ai-panel">
+  {!open?dock?createPortal(launcher,dock):launcher:<aside role="dialog" aria-label="AI helper" className="fc-floating-ai-panel">
    <header><Sparkles size={18}/><strong>AI helper</strong><button aria-label="Close AI helper" disabled={applying.current} onClick={close}><X size={18}/></button></header>
    <div className="fc-floating-ai-body">
     <div className="fc-floating-ai-selection">{selectionPreview&&<img src={selectionPreview} alt="Current selection preview" style={{maxHeight:72,maxWidth:110,objectFit:'contain'}}/>}<strong>{selection.length===1?selection[0].label:selection.length?`${selection.length} selected objects`:'Current document'}</strong><small>{selection.map(s=>s.kind).filter((s,i,a)=>a.indexOf(s)===i).join(', ')||'Whole document'}</small></div>

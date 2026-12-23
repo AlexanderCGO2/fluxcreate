@@ -3,6 +3,7 @@ const object=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const keys=(v,allowed)=>object(v)&&Object.keys(v).every(k=>allowed.includes(k));
 const finite=(v,min,max)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
 function shape(value){
+ if(value?.kind==='raster')throw Error('Brush strokes cannot follow this selection. Use Mask selected layer, or paint without a selection.');
  if(!keys(value,['kind','points','inverted'])||value.inverted!==undefined&&typeof value.inverted!=='boolean')throw Error('Invalid paint clip shape.');selectionBounds(value);
  return {kind:value.kind,points:value.points.map(p=>[...p]),inverted:value.inverted??false};
 }

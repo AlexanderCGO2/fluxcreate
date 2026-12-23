@@ -1,9 +1,13 @@
 import {hasMedia,validateMediaBlob,MEDIA_TOTAL_BYTES} from './local-media.mjs';
 import {createBlankProject, createLayer, getComp, parseProject, uid} from '../../Fluxiffects/src/core.mjs';
 
-export {uid};
+import {tidyFrameRate,timecode,snapClip} from './frame-time.mjs';
+import {trimEffects,normalizeClipEffects,describeClipEffects} from './effects.mjs';
+import {normalizeOutlines} from './areas.mjs';
+
+export {uid,tidyFrameRate,timecode};
 const clone = value => structuredClone(value);
-const TYPES = ['video','image','audio','title','card','shape'];
+const TYPES = ['video','image','audio','title','card','shape','adjustment'];
 const validTrack = value => typeof value==='string'&&/^[VA](?:[1-9]|1[0-6])$/.test(value);
 export const trackOrder = track => track.startsWith('A')?100+Number(track.slice(1)):-Number(track.slice(1));
 export function getTracks(project){return [...new Set(['V2','V1','A1',...(project.tracks??[]),...project.clips.map(c=>c.track)])].sort((a,b)=>trackOrder(a)-trackOrder(b));}
@@ -14,7 +18,7 @@ const color = (v,fallback) => {v??=fallback;if(!COLOR.test(v))throw new Error('U
 const bool = (v,fallback=false) => {v??=fallback;if(typeof v!=='boolean')throw new Error('Expected a true or false value.');return v;};
 const id = value => {value=str(value,uid(),200);if(!value||['__proto__','constructor','prototype'].includes(value))throw new Error('Invalid identifier.');return value;};
 export function makeClip(type='card', overrides={}) {
-  return {id:uid(),type,name:type==='title'?'A new perspective':type==='card'?'Color story':'Untitled clip',track:type==='audio'?'A1':type==='title'?'V2':'V1',start:0,duration:4,sourceIn:0,playbackRate:1,volume:1,fadeIn:0,fadeOut:0,opacity:1,x:960,y:540,width:1920,height:1080,rotation:0,color:type==='title'?'#ffffff':'#8d7aeb',secondary:'#eecbd6',text:type==='title'?'A new perspective':'',fontSize:112,align:'center',assetId:null,locked:false,muted:false,...overrides};
+  return {id:uid(),type,name:type==='title'?'A new perspective':type==='card'?'Color story':type==='adjustment'?'Adjustment':'Untitled clip',track:type==='audio'?'A1':type==='title'?'V2':'V1',start:0,duration:4,sourceIn:0,playbackRate:1,volume:1,fadeIn:0,fadeOut:0,opacity:1,x:960,y:540,width:1920,height:1080,rotation:0,color:type==='title'?'#ffffff':'#8d7aeb',secondary:'#eecbd6',text:type==='title'?'A new perspective':'',fontSize:112,align:'center',assetId:null,locked:false,muted:false,...overrides};
 }
 export function createProject() {
   return {format:'fluximiere',version:1,id:uid(),name:'A change of pace',width:1920,height:1080,fps:30,duration:16,background:'#101019',assets:[],clips:[
@@ -27,7 +31,7 @@ export function createProject() {
   ]};
 }
 export function validateProject(raw) {
-  if(!raw||typeof raw!=='object'||Array.isArray(raw)||raw.format!=='fluximiere'||![1,2].includes(raw.version))throw new Error('Choose a FluxVideo project.');
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)||raw.format!=='fluximiere'||![1,2,3,4].includes(raw.version))throw new Error('Choose a FluxVideo project.');
   const p={format:'fluximiere',version:raw.version,id:id(raw.id),name:str(raw.name,'Untitled sequence'),width:num(raw.width,1920,16,8192,'Width'),height:num(raw.height,1080,16,8192,'Height'),fps:num(raw.fps,30,1,120,'Frame rate'),duration:num(raw.duration,16,0.1,86400,'Duration'),background:color(raw.background,'#101019'),assets:[],clips:[]};
   if(!Array.isArray(raw.assets)||raw.assets.length>500||!Array.isArray(raw.clips)||raw.clips.length>2000)throw new Error('This project has too many assets or clips.');
   const seen=new Set();
@@ -36,13 +40,16 @@ export function validateProject(raw) {
   p.clips=raw.clips.map(c=>{
     if(!c||!TYPES.includes(c.type)||!validTrack(c.track))throw new Error('Use video tracks V1–V16 or audio tracks A1–A16.');
     const b=makeClip(c.type),out={id:id(c.id),type:c.type,name:str(c.name,b.name),track:c.track,assetId:c.assetId==null?null:id(c.assetId),text:str(c.text,'',20000),color:color(c.color,b.color),secondary:color(c.secondary,b.secondary),align:['left','center','right'].includes(c.align)?c.align:'center',locked:bool(c.locked),muted:bool(c.muted)};
-    if(c.linkId!==undefined){if(raw.version!==2||typeof c.linkId!=='string'||!c.linkId)throw Error('Linked clips require a version 2 native project and a valid link identifier.');out.linkId=id(c.linkId);}
+    if(c.linkId!==undefined){if(raw.version<2||typeof c.linkId!=='string'||!c.linkId)throw Error('Linked clips require a version 2 native project and a valid link identifier.');out.linkId=id(c.linkId);}
     const ranges={start:[0,86400],duration:[0.01,86400],sourceIn:[0,86400],playbackRate:[0.1,16],volume:[0,1],fadeIn:[0,86400],fadeOut:[0,86400],opacity:[0,1],x:[-32768,32768],y:[-32768,32768],width:[1,32768],height:[1,32768],rotation:[-36000,36000],fontSize:[1,2000]};
     for(const [key,range]of Object.entries(ranges))out[key]=num(c[key],b[key],...range,key);
     if((out.type==='audio')!==out.track.startsWith('A'))throw new Error('Audio belongs on an audio track; visual clips belong on a video track.');
     if(out.fadeIn>out.duration||out.fadeOut>out.duration)throw new Error('A fade cannot be longer than its clip.');
-    if(clips.has(out.id))throw new Error('Duplicate clip identifier.');clips.add(out.id);return out;
+    if(clips.has(out.id))throw new Error('Duplicate clip identifier.');clips.add(out.id);return Object.assign(out,normalizeClipEffects(c,c.type));
   });
+  const outlines=normalizeOutlines(raw.outlines,p.clips,p.assets);if(outlines.length)p.outlines=outlines;
+  // Earlier releases would drop effects or their areas without a word. A higher version makes them refuse the file instead.
+  p.version=p.clips.some(c=>c.fx?.effects.some(e=>e.area))?4:p.clips.some(c=>c.fx||c.type==='adjustment')?3:Math.min(raw.version,2);
   if(raw.tracks!==undefined){if(!Array.isArray(raw.tracks)||raw.tracks.length>32||raw.tracks.some(t=>!validTrack(t)))throw new Error('Invalid sequence tracks.');p.tracks=[...new Set(raw.tracks)];}
   validateLinks(p);
   if(raw.brief!==undefined)p.brief=str(raw.brief,'',6000);
@@ -88,7 +95,7 @@ export function planLinkClips(project,{clipId,partnerId,sourceDurations}={}){
   unlockedPair(pair);if(pair.some(c=>c.linkId))throw Error('Unlink existing pairs before making another link.');
   if(['start','duration','playbackRate'].some(k=>Math.abs(pair[0][k]-pair[1][k])>LINK_EPSILON))throw Error('Align start, duration and speed before linking picture and sound.');
   measuredRanges(p,pair,sourceDurations);
-  const linkId=uid();p.version=2;for(const c of pair)c.linkId=linkId;pair.find(c=>c.type==='video').muted=true;
+  const linkId=uid();p.version=Math.max(2,p.version);for(const c of pair)c.linkId=linkId;pair.find(c=>c.type==='video').muted=true;
   return {project:validateProject(p),linkId};
 }
 export function planSeparateSound(project,{clipId,videoDuration,soundDuration}={}){
@@ -124,12 +131,12 @@ export function planLinkedEdit(project,{clipId,operation,time,deltaFrames,source
     if(!Number.isFinite(boundary)||boundary<0)throw Error('Linked timing must start at zero or later.');
     const delta=boundary-origin,end=first.start+first.duration;
     if(operation==='move')pair.forEach(c=>c.start=boundary);
-    if(operation==='trim-start')pair.forEach(c=>{c.start=boundary;c.duration=Math.max(minimum,end-boundary);c.sourceIn+=delta*c.playbackRate;});
+    if(operation==='trim-start')pair.forEach(c=>Object.assign(c,trimEffects(c,delta),{start:boundary,duration:Math.max(minimum,end-boundary),sourceIn:c.sourceIn+delta*c.playbackRate}));
     if(operation==='trim-end')pair.forEach(c=>c.duration=Math.max(minimum,boundary-c.start));
     if(operation==='trim-start'&&end-boundary<minimum-LINK_EPSILON||operation==='trim-end'&&boundary-first.start<minimum-LINK_EPSILON)throw Error('Keep at least one frame in both linked clips.');
     if(operation==='split'){
       if(boundary-first.start<minimum-LINK_EPSILON||end-boundary<minimum-LINK_EPSILON)throw Error('Split inside the linked pair, leaving at least one frame on each side.');
-      const linkId=uid(),length=boundary-first.start,copies=pair.map(c=>({...c,id:uid(),linkId,name:c.name+' · B',start:boundary,duration:Math.max(minimum,end-boundary),sourceIn:c.sourceIn+length*c.playbackRate}));
+      const linkId=uid(),length=boundary-first.start,copies=pair.map(c=>({...trimEffects(c,length),id:uid(),linkId,name:c.name+' · B',start:boundary,duration:Math.max(minimum,end-boundary),sourceIn:c.sourceIn+length*c.playbackRate}));
       pair.forEach(c=>c.duration=Math.max(minimum,length));p.clips.push(...copies);
     }
     measuredRanges(p,pair,sourceDurations);p.duration=Math.max(p.duration,...pair.map(c=>c.start+c.duration));
@@ -144,11 +151,9 @@ export function splitClip(project, clipId, time, newId=uid()) {
   const snapped=Math.round(time*p.fps)/p.fps;if(snapped>clip.start+0.01&&snapped<clip.start+clip.duration-0.01)time=snapped;
   if(time<=clip.start+0.01||time>=clip.start+clip.duration-0.01)throw new Error('Place the playhead inside the clip to split it.');
   const leftLength=time-clip.start,rightLength=clip.duration-leftLength;
-  p.clips.splice(index,1,{...clip,duration:leftLength,fadeIn:Math.min(clip.fadeIn,leftLength),fadeOut:0},{...clip,id:newId,name:`${clip.name} · B`,start:time,duration:rightLength,sourceIn:clip.sourceIn+leftLength*clip.playbackRate,fadeIn:0,fadeOut:Math.min(clip.fadeOut,rightLength)});
+  p.clips.splice(index,1,{...clip,duration:leftLength,fadeIn:Math.min(clip.fadeIn,leftLength),fadeOut:0},{...trimEffects(clip,leftLength),id:newId,name:`${clip.name} · B`,start:time,duration:rightLength,sourceIn:clip.sourceIn+leftLength*clip.playbackRate,fadeIn:0,fadeOut:Math.min(clip.fadeOut,rightLength)});
   return validateProject(p);
 }
-/** Round a measured frame rate to a stable value: whole rates stay whole, NTSC-style rates keep three decimals. */
-export function tidyFrameRate(fps){if(!Number.isFinite(fps)||fps<1||fps>120)return 0;const whole=Math.round(fps);return Math.abs(fps-whole)<.01?whole:Math.round(fps*1000)/1000;}
 /** The frame size and rate a sequence should take to show this footage unscaled; null when the source does not say. */
 export function footageFormat(asset){
   if(!asset||asset.type!=='video'||!(asset.width>=16)||!(asset.height>=16))return null;
@@ -156,7 +161,9 @@ export function footageFormat(asset){
 }
 /** Change frame size and/or rate. Clip geometry scales with the frame; clip times stay in seconds. */
 export function setSequenceFormat(project,{width,height,fps}={}){
-  const p=validateProject(project),next={width:width??p.width,height:height??p.height,fps:fps??p.fps};
+  const p=validateProject(project),next={width:width??p.width,height:height??p.height,fps:fps===undefined?p.fps:tidyFrameRate(fps)||fps};
+  // Projects saved with a rounded NTSC rate keep it: their cuts sit on that grid.
+  if(Math.abs(next.fps-p.fps)<.001)next.fps=p.fps;
   for(const key of ['width','height'])if(!Number.isInteger(next[key])||next[key]<16||next[key]>8192)throw Error('Choose a frame width and height between 16 and 8192 pixels.');
   if(!Number.isFinite(next.fps)||next.fps<1||next.fps>120)throw Error('Choose a frame rate between 1 and 120 frames per second.');
   const sx=next.width/p.width,sy=next.height/p.height;
@@ -189,7 +196,7 @@ export function planRippleEdit(project,{clipId,operation='delete',scope='track',
     const left=Math.max(0,from-c.start),right=Math.max(0,end-to),minimum=Math.max(.01,1/p.fps);
     if(left>epsilon&&left<minimum-epsilon||right>epsilon&&right<minimum-epsilon)throw Error(`This edit leaves less than one frame of “${c.name}”. Move the cut to its edge.`);
     if(left>epsilon)result.push({...c,duration:left,fadeOut:0});
-    if(right>epsilon)result.push({...c,id:left>epsilon?uid():c.id,name:left>epsilon?`${c.name} · B`:c.name,start:from,duration:right,sourceIn:['video','audio'].includes(c.type)?c.sourceIn+(to-c.start)*c.playbackRate:c.sourceIn,fadeIn:0});
+    if(right>epsilon)result.push({...trimEffects(c,to-c.start),id:left>epsilon?uid():c.id,name:left>epsilon?`${c.name} · B`:c.name,start:from,duration:right,sourceIn:['video','audio'].includes(c.type)?c.sourceIn+(to-c.start)*c.playbackRate:c.sourceIn,fadeIn:0});
     changes.push({id:c.id,name:c.name,track:c.track,action:left>epsilon&&right>epsilon?'Split and close gap':left>epsilon||right>epsilon?'Trim':'Remove'});
   }
   p.clips=result;
@@ -264,7 +271,7 @@ export function planRollingEdit(project,{clipId,cutTime,deltaFrames,leftDuration
   const boundary=Math.max(bounds.min,Math.min(bounds.max,next)),delta=boundary-bounds.cutTime,end=right.start+right.duration;
   left.duration=Math.max(bounds.minimum,boundary-left.start);
   // Use the right clip's original start to preserve source placement even with floating-point adjacency tolerance.
-  right.sourceIn=Math.max(0,right.sourceIn+(boundary-right.start)*right.playbackRate);right.start=boundary;right.duration=Math.max(bounds.minimum,end-boundary);
+  Object.assign(right,trimEffects(right,boundary-right.start));right.sourceIn=Math.max(0,right.sourceIn+(boundary-right.start)*right.playbackRate);right.start=boundary;right.duration=Math.max(bounds.minimum,end-boundary);
   return {...bounds,project:validateProject(p),cutTime:boundary,delta};
 }
 
@@ -310,14 +317,16 @@ export function planSlideEdit(project,{clipId,startTime,deltaFrames,leftDuration
   if(!Number.isFinite(next)||next<bounds.min-1e-8||next>bounds.max+1e-8)throw Error(`The selected start must be between ${bounds.min.toFixed(6)} and ${bounds.max.toFixed(6)} seconds to retain source handles and at least one frame per neighbour.`);
   const start=Math.max(bounds.min,Math.min(bounds.max,next)),delta=start-middle.start,rightEnd=right.start+right.duration,newRightStart=start+middle.duration;
   left.duration=Math.max(bounds.minimum,start-left.start);middle.start=start;
-  right.sourceIn=Math.max(0,right.sourceIn+(newRightStart-right.start)*right.playbackRate);right.start=newRightStart;right.duration=Math.max(bounds.minimum,rightEnd-newRightStart);
+  Object.assign(right,trimEffects(right,newRightStart-right.start));right.sourceIn=Math.max(0,right.sourceIn+(newRightStart-right.start)*right.playbackRate);right.start=newRightStart;right.duration=Math.max(bounds.minimum,rightEnd-newRightStart);
   return {...bounds,project:validateProject(p),startTime:start,delta};
 }
 
+export const EFFECTS_STAY='Effects and adjustment clips are not included. Keep the native FluxVideo project, or export a movie to preserve their appearance.';
 export function toMotion(project) {
   const p=validateProject(project);if(p.assets.some(a=>a.blob))throw Error('Binary media needs a FluxVideo project export. Flux Exchange text export cannot carry these originals yet.');const motion=createBlankProject({name:p.name,width:p.width,height:p.height,fps:p.fps,duration:p.duration,background:p.background});
   motion.id=p.id;motion.assets=p.assets.map(a=>({...a}));if(p.brief)motion.brief=p.brief;
-  getComp(motion).layers=[...p.clips].reverse().sort((a,b)=>trackOrder(a.track)-trackOrder(b.track)).map(c=>{
+  if(p.version>=3)motion.warnings=[EFFECTS_STAY];
+  getComp(motion).layers=p.clips.filter(c=>c.type!=='adjustment').reverse().sort((a,b)=>trackOrder(a.track)-trackOrder(b.track)).map(c=>{
     const layer=createLayer(c.type==='title'?'text':c.type==='card'||c.type==='shape'?'rectangle':c.type,{id:c.id,name:c.name,start:c.start,end:c.start+c.duration,x:c.x,y:c.y,width:c.width,height:c.height,anchorX:c.width/2,anchorY:c.height/2,text:c.text,fontSize:c.fontSize,textAlign:c.align,fill:c.color,cornerRadius:0,rotation:c.rotation,locked:c.locked,opacity:c.opacity,assetId:c.assetId,sourceIn:c.sourceIn,playbackRate:c.playbackRate,volume:c.volume,muted:c.muted,fadeIn:c.fadeIn,fadeOut:c.fadeOut});
     if(c.type==='card')layer.gradient={from:c.color,to:c.secondary,angle:125};
     if(c.fadeIn||c.fadeOut){const keys=[];if(c.fadeIn)keys.push({id:uid(),time:c.start,value:0,easing:'linear'},{id:uid(),time:c.start+c.fadeIn,value:c.opacity,easing:'linear'});if(c.fadeOut)keys.push({id:uid(),time:c.start+c.duration-c.fadeOut,value:c.opacity,easing:'linear'},{id:uid(),time:c.start+c.duration,value:0,easing:'linear'});layer.keyframes.opacity=keys.sort((a,b)=>a.time-b.time);}
@@ -341,9 +350,9 @@ export function fromMotion(input) {
   if(p.assets.some(a=>a.missing))warnings.push('Some media sources need to be relinked locally.');
   return {project:validateProject(p),warnings:[...new Set(warnings)]};
 }
-export function timecode(seconds,fps=30){const frame=Math.max(0,Math.round(seconds*Math.round(fps))),f=Math.round(fps),s=Math.floor(frame/f);return [Math.floor(s/3600),Math.floor(s/60)%60,s%60,frame%f].map(v=>String(v).padStart(2,'0')).join(':');}
 export function exportEDL(project){
-  const p=validateProject(project),clips=p.clips.filter(c=>c.track==='V1').sort((a,b)=>a.start-b.start),warnings=[];
+  const p=validateProject(project),clips=p.clips.filter(c=>c.track==='V1'&&c.type!=='adjustment').sort((a,b)=>a.start-b.start),warnings=[];
+  if(p.version>=3)warnings.push('EDL has no effects or adjustment clips. Keep the native FluxVideo project.');
   if(p.clips.some(c=>c.linkId))warnings.push('Picture/sound links are not retained in EDL. Keep the native FluxVideo project.');
   if(p.fps!==Math.round(p.fps))throw new Error('EDL export currently requires an integer frame rate.');
   if(clips.some((c,i)=>i&&c.start<clips[i-1].start+clips[i-1].duration-1/p.fps))throw new Error('EDL requires non-overlapping cuts on V1.');
@@ -358,7 +367,7 @@ export function importEDL(text,fps=30){
   if(text.length>1000000)throw new Error('EDL is too large.');if(/DROP FRAME/i.test(text)&&!/NON-DROP FRAME/i.test(text))throw new Error('Drop-frame EDL import is not supported yet.');
   const declared=/\* FLUX FPS:\s*(\d+)/.exec(text);fps=declared?Number(declared[1]):fps;
   const p={...createProject(),id:uid(),name:/TITLE:\s*([^\r\n]+)/.exec(text)?.[1]??'Imported edit',fps,clips:[],assets:[],duration:1};
-  const lines=text.split(/\r?\n/);const read=t=>{const [h,m,s,f]=t.split(':').map(Number);if(m>59||s>59||f>=fps)throw new Error('Invalid EDL timecode.');return h*3600+m*60+s+f/fps;};
+  const lines=text.split(/\r?\n/),nominal=Math.round(fps);const read=t=>{const [h,m,s,f]=t.split(':').map(Number);if(m>59||s>59||f>=nominal)throw new Error('Invalid EDL timecode.');return ((h*3600+m*60+s)*nominal+f)/fps;};
   for(let i=0;i<lines.length;i++){
     if(!/^\d{3,}\s/.test(lines[i]))continue;
     const m=/^\d+\s+\S+\s+V\s+C\s+(\d\d:\d\d:\d\d:\d\d)\s+(\d\d:\d\d:\d\d:\d\d)\s+(\d\d:\d\d:\d\d:\d\d)\s+(\d\d:\d\d:\d\d:\d\d)\s*$/.exec(lines[i]);
@@ -376,19 +385,22 @@ function properties(value,allowed){if(!value||typeof value!=='object'||Array.isA
 export function applyAICommands(project,commands,{selection=[],scope='composition'}={}){
   if(!Array.isArray(commands)||commands.length>40)throw new Error('Expected at most 40 editing commands.');let p=clone(project);const selected=new Set(selection);
   const editable=clipId=>{const clip=p.clips.find(c=>c.id===clipId);if(!clip)throw new Error('The requested clip no longer exists.');if(clip.locked)throw new Error('AI cannot edit locked clips.');if(scope==='selection'&&!selected.has(clipId))throw new Error('AI can only edit the selected clips.');return clip;};
+  const timed=new Set();
   for(const command of commands){if(!command||typeof command!=='object'||Array.isArray(command))throw new Error('Invalid editing command.');const allowed=Object.hasOwn(COMMAND_KEYS,command.type)?COMMAND_KEYS[command.type]:null;if(!allowed)throw new Error(`Unsupported AI command: ${command.type}`);for(const key of Object.keys(command))if(!allowed.includes(key))throw new Error(`Unsupported ${command.type} command field: ${key}`);
-    if(command.type==='updateClip'){const c=editable(command.clipId),props=properties(command.properties,CLIP_PROPS);if(['start','duration','sourceIn','playbackRate'].some(k=>Object.hasOwn(props,k)))rejectLinked(c);Object.assign(c,props);}
+    if(command.type==='updateClip'){const c=editable(command.clipId),props=properties(command.properties,CLIP_PROPS);if(['start','duration','sourceIn','playbackRate'].some(k=>Object.hasOwn(props,k)))rejectLinked(c);Object.assign(c,props);if(Object.hasOwn(props,'start')||Object.hasOwn(props,'duration'))timed.add(c.id);}
     else if(command.type==='deleteClip'){rejectLinked(editable(command.clipId));p.clips=p.clips.filter(c=>c.id!==command.clipId);}
     else if(command.type==='splitClip'){rejectLinked(editable(command.clipId));const newId=command.newId??uid();p=splitClip(p,command.clipId,command.time,newId);if(scope==='selection')selected.add(newId);}
-    else if(command.type==='duplicateClip'){const c=editable(command.clipId);rejectLinked(c);const copy={...clone(c),id:command.newId??uid(),start:command.start??c.start+c.duration,name:`${c.name} copy`};p.clips.push(copy);selected.add(copy.id);}
-    else if(command.type==='addTitle'){if(scope==='selection')throw new Error('Switch to sequence scope to add a title.');const props=properties(command.properties,CLIP_PROPS);p.clips.push(makeClip('title',{...props,id:command.id??uid()}));}
+    else if(command.type==='duplicateClip'){const c=editable(command.clipId);rejectLinked(c);const copy={...clone(c),id:command.newId??uid(),start:command.start??c.start+c.duration,name:`${c.name} copy`};p.clips.push(copy);selected.add(copy.id);timed.add(copy.id);}
+    else if(command.type==='addTitle'){if(scope==='selection')throw new Error('Switch to sequence scope to add a title.');const props=properties(command.properties,CLIP_PROPS);const title=makeClip('title',{...props,id:command.id??uid()});p.clips.push(title);timed.add(title.id);}
     else if(command.type==='updateSequence'){if(scope==='selection')throw new Error('Switch to sequence scope to change the sequence.');Object.assign(p,properties(command.properties,new Set(['name','duration','background'])));}
     else throw new Error(`Unsupported AI command: ${command.type}`);
   }
+  // Check what was asked for first, then put the changed timing on whole frames.
+  p=validateProject(p);p.clips=p.clips.map(c=>timed.has(c.id)?snapClip(c,p.fps):c);
   return validateProject(p);
 }
 export function getAIContext(project,{selection=[],scope='composition'}={}){
   const p=validateProject(project),clips=scope==='selection'?p.clips.filter(c=>selection.includes(c.id)):p.clips;
-  return {name:p.name,width:p.width,height:p.height,fps:p.fps,duration:p.duration,background:p.background,clips:clips.map(c=>({...c})),assets:p.assets.filter(a=>clips.some(c=>c.assetId===a.id)).map(({id,type,width,height,duration,missing})=>({id,type,width,height,duration,missing}))};
+  return {name:p.name,width:p.width,height:p.height,fps:p.fps,duration:p.duration,background:p.background,clips:clips.map(({fx,fxOffset,...c})=>({...c,...(fx?{effects:describeClipEffects({fx})}:{})})),assets:p.assets.filter(a=>clips.some(c=>c.assetId===a.id)).map(({id,type,width,height,duration,missing})=>({id,type,width,height,duration,missing}))};
 }
-export const AI_SPEC={description:'FluxVideo is a video timeline. Return commands for editable cuts and titles. Times are seconds. V1 contains visual footage; V2 contains titles; A1 contains audio. Do not create media URLs or pretend to generate video.',commands:[{type:'updateClip',clipId:'existing id',properties:{start:2,duration:4,fadeIn:0.4,fadeOut:0.5}},{type:'addTitle',properties:{text:'A new beginning',name:'Opening',start:0,duration:4,fontSize:110,color:'#ffffff',x:960,y:540}},{type:'splitClip',clipId:'existing id',time:3},{type:'deleteClip',clipId:'existing id'},{type:'duplicateClip',clipId:'existing id',start:6},{type:'updateSequence',properties:{name:'New name',duration:20,background:'#101019'}}],rules:'Linked clips carry linkId. They require explicit unlinking in the editor before timing, source, speed, split, duplicate or deletion changes. Do not unmute a linked video: its audio member owns sound. Use only supported property names. Preserve locked clips. Selection scope must not add titles or update the sequence. Numeric ranges: start 0..86400, duration .01..86400, speed .1..16, opacity and volume 0..1, fontSize 1..2000. Fades cannot exceed duration. Colors must be #RRGGBB. Make at most 40 commands.'};
+export const AI_SPEC={description:'FluxVideo is a video timeline. Return commands for editable cuts and titles. Times are seconds. V1 contains visual footage; V2 contains titles; A1 contains audio. Do not create media URLs or pretend to generate video.',commands:[{type:'updateClip',clipId:'existing id',properties:{start:2,duration:4,fadeIn:0.4,fadeOut:0.5}},{type:'addTitle',properties:{text:'A new beginning',name:'Opening',start:0,duration:4,fontSize:110,color:'#ffffff',x:960,y:540}},{type:'splitClip',clipId:'existing id',time:3},{type:'deleteClip',clipId:'existing id'},{type:'duplicateClip',clipId:'existing id',start:6},{type:'updateSequence',properties:{name:'New name',duration:20,background:'#101019'}}],rules:'Linked clips carry linkId. They require explicit unlinking in the editor before timing, source, speed, split, duplicate or deletion changes. Do not unmute a linked video: its audio member owns sound. Use only supported property names. Preserve locked clips. An adjustment clip changes the look of every picture track below it. Clip effects are listed for reading only and cannot be changed. Selection scope must not add titles or update the sequence. Numeric ranges: start 0..86400, duration .01..86400, speed .1..16, opacity and volume 0..1, fontSize 1..2000. Fades cannot exceed duration. Colors must be #RRGGBB. Make at most 40 commands.'};

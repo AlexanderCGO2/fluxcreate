@@ -6,8 +6,8 @@ export class SimulationClient {
   readonly backend='CPU' as const;
   worker:Worker; time=-1; error=''; stepMs=0; requested=-1; disposed=false;
   private waiters:{time:number;resolve:()=>void;reject:(e:Error)=>void;timer:ReturnType<typeof setTimeout>}[]=[];
-  constructor(kind:SimulationKind,params:Params,onFrame:(frame:SimFrame)=>void,config:SimulationConfig={}){
-    this.worker=new Worker(new URL('./engine/simulation.worker.js',window.location.href),{type:'module'});
+  constructor(kind:SimulationKind,params:Params,onFrame:(frame:SimFrame)=>void,{workerURL,...config}:SimulationConfig={}){
+    this.worker=new Worker(workerURL??new URL('./engine/simulation.worker.js',window.location.href),{type:'module'});
     this.worker.onmessage=e=>{if(e.data.error){this.fail(e.data.error);return;}const f=e.data.frame as SimFrame;this.time=f.time;this.stepMs=f.stepMs;onFrame(f);this.waiters=this.waiters.filter(w=>{if(Math.abs(w.time-f.time)<1/120){clearTimeout(w.timer);w.resolve();return false;}return true;});};
     this.worker.onerror=()=>this.fail('Simulation worker could not start. Reload the workbench.');
     this.worker.postMessage({kind,params,config,time:0});

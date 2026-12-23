@@ -4,6 +4,8 @@ FluxCreate's local video editor. Start the suite from `../FluxCreate`, or run th
 
 The first release includes an editable demo, a media bin, up to 16 visual tracks and 16 audio tracks, local video/image/audio import, source relinking, clip movement and edge trimming, splitting, duplication, timing and speed controls, title text, color cards, volume, opacity, fades, frame seeking, undo/redo and IndexedDB autosave. Change a clip's track in its inspector. Space plays or pauses, S splits the selected clip, arrow keys step frames, and Ctrl/Cmd+Z undoes changes.
 
+Every picture clip can carry the effects and looks of FluxFoto, with keyframes. An adjustment clip changes all tracks below it. An effect can be limited to a shape with keyframes, or to something you click, which FluxVideo then follows through the shot. Large footage can get a smaller preview copy for smoother playback; exports always use the original. See [effects, looks and preview copies](docs/EFFECTS.md).
+
 Ask Flux uses the suite's existing FluxEffects AI connection. Proposed timeline changes are validated, previewed, and applied as one undoable edit. Selected-clip scope and locked clips are enforced. Media bytes, source paths, and unrelated clips are excluded from the AI context. Actual AI availability depends on the configured gateway account.
 
 FluxLab can send a saved video or audio result directly to the editor. Review the playable preview, choose **Add to project**, then click the source in the media bin to place it on the timeline. The transfer carries the saved file bytes, so it does not depend on an expiring generation URL. MP4/WebM and MP3/WAV handoffs support up to 64 MiB with browser-compatible codecs; native projects retain those sources. Video export now includes the stereo sound mix; bounded codec and resource limits are described below.
@@ -28,7 +30,7 @@ To bring an edit from Premiere, choose **Open** or drop its `.prproj` onto the P
 
 Choose each offline source in the media bin to relink it. The source's original path appears in its tooltip and stays in the native project, but is never automatically opened or sent to AI. An audio source may be relinked to the soundtrack of a video. Relinking to a shorter source reports that its trims need review. Offline picture clips block video export instead of producing an apparently finished movie with missing footage.
 
-Timeline XML imports accept at most 12 MB of file data and 32 MB of expanded XML, with element/depth limits. External XML entities and DTDs are rejected (the harmless bare `<!DOCTYPE xmeml>` declaration is allowed). Failed imports leave the current project unchanged. This release does not provide multicam editing, live nested sequences, transitions beyond opacity fades, professional audio buses, proxies, color grading, or lossless Adobe project round-tripping. It does not export `.prproj` or Final Cut XML yet.
+Timeline XML imports accept at most 12 MB of file data and 32 MB of expanded XML, with element/depth limits. External XML entities and DTDs are rejected (the harmless bare `<!DOCTYPE xmeml>` declaration is allowed). Failed imports leave the current project unchanged. This release does not provide multicam editing, live nested sequences, transitions beyond opacity fades, professional audio buses, managed color, or lossless Adobe project round-tripping. It does not export `.prproj` or Final Cut XML yet.
 
 ## Checks
 

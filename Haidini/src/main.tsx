@@ -6,4 +6,5 @@ import './nodes.css';
 import './motion.css';
 import './studio.css';
 import './theme.css';
+import './picture.css';
 createRoot(document.getElementById('root')!).render(<React.StrictMode><App/></React.StrictMode>);
