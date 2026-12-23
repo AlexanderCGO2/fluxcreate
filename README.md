@@ -151,7 +151,7 @@ See [large-video behavior and verification](FluxCreate/docs/RELEASE-LARGE-VIDEO-
 
 ### Turning AI off
 
-**General settings → Use AI** turns AI off in every studio at once: requests to a provider, connected MCP tools, FluxAgents steps and the models that run on your device. A longer job stops before its next request, a running on-device model ends, and results already paid for can still be collected. Everything done by hand keeps working.
+**General settings → Use AI** turns AI off in every studio at once: requests to a provider, connected MCP tools, FluxAgents steps and the models that run on your device. A longer job stops before its next request, a running on-device model ends, and results already paid for can still be collected. A request that was already sent still finishes and may be charged. Everything done by hand keeps working.
 
 Locally the switch covers the whole computer. On a hosted workspace it covers one browser; the owner can turn AI off for everyone with `FLUXCREATE_AI=off`.
 

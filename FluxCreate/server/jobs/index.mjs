@@ -14,7 +14,7 @@ const sha=value=>createHash('sha256').update(value).digest('hex');
 const canonical=value=>Array.isArray(value)?value.map(canonical):plain(value)?Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])])):value;
 const usd=micros=>micros===null?null:micros/1e6;
 const refuse=(message,status,outcome)=>Object.assign(new LabError(message,status),{outcome});
-const refuseOff=started=>Object.assign(refuse(started?'AI was turned off, so the next step was not sent. The steps already sent stay counted.':AI_OFF+' Nothing was sent.',403,started?'uncertain':'rejected'),{code:'AI_OFF'});
+const refuseOff=started=>Object.assign(refuse(started?'AI was turned off, so the next step was not sent. The steps already sent stay counted.':AI_OFF+' This request was not sent.',403,started?'uncertain':'rejected'),{code:'AI_OFF'});
 const operationOf=method=>({editImage:'edit',plan:'plan'})[method]||'generate';
 const gatewayName=result=>result.routing?.gateway||(result.gateway==='cloudflare'?'Cloudflare AI Gateway':'Vercel AI Gateway');
 

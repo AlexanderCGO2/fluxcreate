@@ -1,7 +1,7 @@
 import {buildEditorRequest} from './request.mjs';
 import React,{useEffect,useRef,useState} from 'react';
 import {X,Scissors,Sparkles,Film,Music2,Upload,ArrowUpRight,LockKeyhole} from 'lucide-react';
-import {createAutoeditPlan,validateAutoeditPlan,buildAutoedit,applyEditProposal,assembleAutoedit,updateCut,AUTOEDIT_LIMITS} from './model.mjs';
+import {createAutoeditPlan,validateAutoeditPlan,buildAutoedit,applyEditProposal,assembleAutoedit,updateCut,stoppedJob,AUTOEDIT_LIMITS} from './model.mjs';
 import {readAutoeditWorkspace,saveAutoeditWorkspace} from './storage.mjs';
 import {importFootage,measureMusic,isDuplicateFootage} from './media.mjs';
 import {loadMusicFile,blobDataURL} from '../music-video/media.mjs';
@@ -39,10 +39,10 @@ export function AutoeditMode({onClose,onApply}){
   let job=p.job&&p.job.status!=='ready'?{...p.job,status:'running'}:{id:crypto.randomUUID(),baseRevision:p.revision,status:'running',nextIndex:0,patches:[],model:'google/gemini-4-argon'};p=await persist({...p,job});setRetry(false);
   try{while(job.nextIndex<total){current();const snapshot=await readAutoeditWorkspace();if(snapshot.version!==state.current.version)throw Error('This Autoedit changed in another tab. Reopen it before continuing.');setBusy(`Gemini is editing cuts ${job.nextIndex+1}–${Math.min(total,job.nextIndex+16)} of ${total}`);
     const requestPlan={...p,cuts:p.cuts.map(c=>({...c,...job.patches.find(patch=>patch.id===c.id)})),job:null};
-    const {response,result}=await sendAI('fluximiere','/lab/autoedit/edit',buildEditorRequest(requestPlan,job.nextIndex),{signal});current();if(!response.ok)throw Error(result.error||'The editor could not complete this page.');
+    const {response,result}=await sendAI('fluximiere','/lab/autoedit/edit',buildEditorRequest(requestPlan,job.nextIndex),{signal});current();if(!response.ok)throw Object.assign(Error(result.error||'The editor could not complete this page.'),{outcome:result.outcome});
     const expected=p.cuts.filter(c=>!c.locked).slice(job.nextIndex,job.nextIndex+16);if(result.planId!==p.id||result.revision!==p.revision||result.startIndex!==job.nextIndex||result.nextIndex!==job.nextIndex+expected.length||!Array.isArray(result.cuts)||result.cuts.length!==expected.length||result.cuts.some((c,i)=>c.id!==expected[i].id))throw Error('The editor returned a stale or incomplete page.');applyEditProposal(p,{planId:p.id,revision:p.revision,cuts:result.cuts});
     job={...job,nextIndex:result.nextIndex,patches:[...job.patches,...result.cuts],status:result.nextIndex===total?'ready':'running'};p=await persist({...p,job});
-   }}catch(e){if(alive.current&&state.current.plan.revision===p.revision&&!readonly){try{await persist({...state.current.plan,job:{...job,status:'uncertain'}});}catch{}}throw e;}
+   }}catch(e){if(alive.current&&state.current.plan.revision===p.revision&&!readonly){try{await persist({...state.current.plan,job:stoppedJob(job,e)});}catch{}}throw e;}
  });}
  async function applyAI(){await run('Applying the reviewed edit',()=>{const p=state.current.plan;if(p.job?.status!=='ready')throw Error('Finish the editor proposal first.');return persist(applyEditProposal(p,{planId:p.id,revision:p.revision,cuts:p.job.patches}));});}
  async function openTimeline(){await run('Opening your sequence',async({current})=>{const p=await saveBrief(),snapshot=await readAutoeditWorkspace();if(snapshot.version!==state.current.version)throw Error('This Autoedit changed in another tab. Reopen it before applying.');const media=[];for(const id of new Set([p.music.song?.assetId,...p.cuts.map(c=>c.assetId)])){const a=state.current.assets.get(id),ref=p.footage.find(v=>v.assetId===id)??p.music.song;if(!a)throw Error('Original media is missing on this device. Reopen the source files.');media.push({id,name:ref.name,type:id===p.music.song.assetId?'audio':'video',src:'',blob:a.blob,duration:ref.duration,width:ref.width??0,height:ref.height??0});current();}const project=assembleAutoedit(p,media);current();if(onApply(project)===false)throw Error('The timeline changed. Close and reopen Autoedit before applying it.');});}

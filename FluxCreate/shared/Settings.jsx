@@ -37,8 +37,8 @@ function AISwitch({appId}) {
   }
   return <section className="fc-ai-switch" data-off={state?.on === false || undefined}>
     <Power size={18}/><div><label htmlFor={id}>Use AI</label>
-      <p id={`${id}-about`}>{!state ? 'Checking…' : state.on ? 'AI only starts when you ask for it. Turn this off to stop all of it, including the models that run on your device.' : 'AI is off. No request is sent and no model runs. Everything you do by hand keeps working.'}{state && ` ${WHERE[state.scope]}`}</p>
-      {state?.on === false && <p>Results you already paid for can still be collected.</p>}
+      <p id={`${id}-about`}>{!state ? 'Checking…' : state.on ? 'AI only starts when you ask for it. Turn this off to stop all of it, including the models that run on your device. A request that was already sent still finishes and may be charged.' : 'AI is off. Nothing new is sent and no model runs. Everything you do by hand keeps working.'}{state && ` ${WHERE[state.scope]}`}</p>
+      {state?.on === false && <p>A request that was already sent still finishes and may be charged. You can still collect its result.</p>}
       {error && <p role="alert" className="fc-settings-error">{error}</p>}</div>
     <input id={id} type="checkbox" role="switch" checked={state?.on === true} disabled={!state || state.locked || busy} aria-describedby={`${id}-about`} onChange={event => change(event.target.checked)}/>
   </section>;

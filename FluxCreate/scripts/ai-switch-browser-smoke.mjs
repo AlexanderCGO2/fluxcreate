@@ -11,7 +11,7 @@ const open=async url=>{const page=await context.newPage();page.on('pageerror',e=
 const settings=page=>page.getByRole('button',{name:'General settings'}).first().click(),toggle=page=>page.getByRole('switch',{name:'Use AI'}),close=page=>page.getByRole('button',{name:'Done',exact:true}).click();
 try{
  const page=await open(at(design));await settings(page);await toggle(page).waitFor();assert.equal(await toggle(page).isChecked(),true);if(shots)await page.screenshot({path:path.join(shots,'switch-on.png')});
- await toggle(page).click();await page.getByText('AI is off. No request is sent').waitFor();assert.equal(await toggle(page).isChecked(),false);await page.waitForTimeout(300);if(shots)await page.screenshot({path:path.join(shots,'switch-off.png')});
+ await toggle(page).click();await page.getByText('AI is off. Nothing new is sent').waitFor();assert.equal(await toggle(page).isChecked(),false);await page.waitForTimeout(300);if(shots)await page.screenshot({path:path.join(shots,'switch-off.png')});
  await close(page);await page.getByRole('button',{name:'Ask Flux'}).first().click();await page.locator('.fc-ai-panel').getByText(/AI is turned off/).waitFor();await page.getByLabel('AI request',{exact:true}).fill('Make it calmer');assert.equal(await page.locator('.fc-ai-primary').isDisabled(),true);console.log('PASS The switch in FluxDesign turns its assistant off and says why');
 
  const foto=await open(at(photo));await foto.getByLabel('Your direction').fill('Make it calmer');await foto.locator('.direction-problem').getByText(/AI is turned off/).waitFor();assert.equal(await foto.getByRole('button',{name:'Propose'}).isDisabled(),true);await foto.getByLabel('Your direction').fill('');
