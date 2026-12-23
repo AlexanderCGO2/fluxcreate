@@ -4,6 +4,8 @@ import {VolumeDepth,visibleVolumes} from './volumeDepth.ts';
 export type PictureTextures={source?:THREE.Texture;mask?:THREE.Texture;depth?:THREE.Texture};
 /** Masks, depth maps and pictures are read as plain values, without colour conversion. */
 export function pictureTexture(image:HTMLCanvasElement|HTMLVideoElement){const texture=new THREE.Texture(image);texture.colorSpace=THREE.NoColorSpace;texture.generateMipmaps=false;texture.minFilter=texture.magFilter=THREE.LinearFilter;texture.needsUpdate=true;return texture;}
+/** three.js copies into whichever texture unit was used last. If the texture is still bound to unit 0, the copy is lost and the old frame stays. */
+export function copyFrame(r:THREE.WebGLRenderer,texture:THREE.FramebufferTexture){r.state.activeTexture(r.getContext().TEXTURE0);r.copyFramebufferToTexture(texture);}
 const fullscreen='varying vec2 at;void main(){at=uv;gl_Position=vec4(position.xy,0.,1.);}';
 /** Light adds colour without covering what is behind it, so it must not add alpha. Opaque output is unchanged. */
 export function keepLightTransparent(root:THREE.Object3D){root.traverse(o=>{if(!(o instanceof THREE.Mesh))return;for(const m of Array.isArray(o.material)?o.material:[o.material])if(m.blending===THREE.AdditiveBlending){m.blending=THREE.CustomBlending;m.blendEquation=THREE.AddEquation;m.blendSrc=THREE.SrcAlphaFactor;m.blendDst=THREE.OneFactor;m.blendSrcAlpha=THREE.ZeroFactor;m.blendDstAlpha=THREE.OneFactor;}});}
@@ -39,11 +41,11 @@ void main(){vec4 layer=texture2D(whole,at);if(masked)layer=mix(layer,texture2D(f
   const volumes=picture&&(textures.depth||textures.mask)?visibleVolumes(scene):[];
   const layer=(target:THREE.FramebufferTexture,depth:boolean)=>{const pictureDepth=()=>{if(depth&&picture&&textures.depth){const u=this.depth.uniforms;u.map.value=textures.depth;u.nearest.value=picture.near;u.farthest.value=picture.far;u.whiteIsNear.value=picture.whiteIsNear;u.cameraRange.value.set(camera.near,camera.far);r.render(this.depthScene,this.flat);}};
    if(volumes.length)this.volumeDepth.capture(r,volumes,camera,size,()=>{pictureDepth();r.render(scene,camera);});
-   r.clear();pictureDepth();r.render(scene,camera);r.copyFramebufferToTexture(target);};
+   r.clear();pictureDepth();r.render(scene,camera);copyFrame(r,target);};
   try{r.autoClear=false;r.setClearColor(0,0);overlays.forEach(o=>{o.visible=false;});
    this.whole=this.texture(this.whole,size);layer(this.whole,true);
    const u=this.blend.uniforms;u.masked.value=!!(textures.mask&&picture);
-   if(textures.mask&&picture){this.front=this.texture(this.front,size);if(picture.subject>camera.near){camera.far=picture.subject;camera.updateProjectionMatrix();layer(this.front,false);}else{r.clear();r.copyFramebufferToTexture(this.front);}}
+   if(textures.mask&&picture){this.front=this.texture(this.front,size);if(picture.subject>camera.near){camera.far=picture.subject;camera.updateProjectionMatrix();layer(this.front,false);}else{r.clear();copyFrame(r,this.front);}}
    u.whole.value=this.whole;u.front.value=this.front??this.whole;u.mask.value=textures.mask??null;u.source.value=textures.source??null;u.overPicture.value=output==='picture';
    r.clear();r.render(this.blendScene,this.flat);
   }finally{this.volumeDepth.release(volumes);if(camera.far!==far){camera.far=far;camera.updateProjectionMatrix();}overlays.forEach((o,i)=>{o.visible=shown[i];});r.setClearColor(clear,alpha);r.autoClear=auto;}

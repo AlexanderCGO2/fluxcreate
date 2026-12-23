@@ -60,6 +60,9 @@ try{
    // Browsers keep about 16 graphics contexts; leaking them would break the oldest one.
    for(let i=0;i<20;i++){const extra=make();extra.dispose();}r.push(['closed renderers free their graphics context',await scene.setProject(p).then(()=>shot({time:1,...size}))===first]);
    const pending=scene.render({time:9,...size}).then(()=>false,()=>true);scene.dispose();r.push(['closing stops a running render',await pending&&await scene.render({time:1,...size}).then(()=>false,()=>true)]);return r;},value);
+  // An empty frame must not repeat the last one.
+  result.push(...await other.evaluate(async p=>{const scene=make(),covered=async()=>{const c=document.createElement('canvas');c.width=320;c.height=180;const x=c.getContext('2d');x.drawImage(await scene.render({time:1,width:320,height:180}),0,0);return x.getImageData(0,0,320,180).data.filter((v,i)=>i%4===3&&v>0).length;};
+   const node=p.graph.nodes.find(n=>n.type==='water');Object.assign(node.params,{obstacle:0,showBasin:false});await scene.setProject(p);const shown=await covered();node.params.opacity=0;await scene.setProject(p);const gone=await covered();scene.dispose();return [['a scene faded to nothing gives an empty frame',shown>200&&gone===0]];},project(app.projects.create(undefined,'water').project.id)));
   // Hiding the basin must leave the water itself where it was, without starting the simulation again.
   const water=project(app.projects.create(undefined,'water').project.id);result.push(...await other.evaluate(async p=>{
    const scene=make(),size={width:320,height:180,camera:{position:[0,1,13],target:[0,-1,0]}},pixels=async(time=1)=>{const c=document.createElement('canvas');c.width=320;c.height=180;const x=c.getContext('2d');x.drawImage(await scene.render({time,...size}),0,0);return x.getImageData(0,0,320,180).data;};
