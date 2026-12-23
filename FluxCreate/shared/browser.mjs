@@ -2,6 +2,9 @@ import {decodeExchange,toFluxiffects,encodeExchange} from '@flux-studio/exchange
 import {parseProject} from '../../Fluxiffects/src/core.mjs';
 import {apiURL,isHosted} from './hosting.mjs';
 import {noteRecentProject} from './recent.mjs';
+import {normalizeFinished} from './finished.mjs';
+export {normalizeFinished,makeFinished} from './finished.mjs';
+const FILE_LIMIT=180*1024*1024;
 export {readRecentProjects,noteRecentProject} from './recent.mjs';
 
 export function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);}
@@ -10,8 +13,9 @@ async function storedTransaction(mode,operation){const db=await database();try{r
 export async function readStoredProject(key){return storedTransaction('readonly',store=>store.get(key));}
 export async function saveStoredProject(key,project){await storedTransaction('readwrite',store=>store.put(project,key));const name=project.name||project.title||'Untitled',appId=/^(fluxoto|fluxidesign|fluximiere|flux3d)(?:[-.:]|$)/.exec(key)?.[1];if(appId)noteRecentProject(appId,name);if(!isHosted())fetch(apiURL(appId||'fluxcreate','/recent'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})}).catch(()=>{});}
 function checkJSON(value,depth=0){if(depth>32)throw Error('This project is too deeply nested.');if(!value||typeof value!=='object')return;for(const key of Object.keys(value)){if(['__proto__','prototype','constructor'].includes(key))throw Error('The project contains an unsafe field.');checkJSON(value[key],depth+1);}}
-export function decodeProject(text){if(typeof text!=='string'||text.length>180*1024*1024)throw Error('Project files must be smaller than 180 MB.');let data;try{data=JSON.parse(text);}catch{return null;}if(data?.format!=='fluxcreate-project')return null;if(data.version!==1||!['fluxoto','fluxidesign','fluximiere','flux3d'].includes(data.app)||!data.project)throw Error('This FluxCreate project version is unsupported.');checkJSON(data);if(data.motion)parseProject(JSON.stringify(data.motion));return data;}
-export function encodeProject(app,project,motion){checkJSON(project);const validated=motion?parseProject(JSON.stringify(motion)).project:null;return JSON.stringify({format:'fluxcreate-project',version:1,app,project,motion:validated},null,2);}
+export function decodeProject(text){if(typeof text!=='string'||text.length>FILE_LIMIT)throw Error('Project files must be smaller than 180 MB.');let data;try{data=JSON.parse(text);}catch{return null;}if(data?.format!=='fluxcreate-project')return null;if(data.version!==1||!['fluxoto','fluxidesign','fluximiere','flux3d'].includes(data.app)||!data.project)throw Error('This FluxCreate project version is unsupported.');checkJSON(data);if(data.motion)parseProject(JSON.stringify(data.motion));return data;}
+// `finished` is an optional picture of the finished work. It is left out when the file would grow past what can be opened.
+export function encodeProject(app,project,motion,finished){checkJSON(project);const validated=motion?parseProject(JSON.stringify(motion)).project:null;const file={format:'fluxcreate-project',version:1,app,project,motion:validated},text=JSON.stringify(file,null,2),picture=normalizeFinished(finished);return picture&&text.length+picture.picture.length+1000<=FILE_LIMIT?JSON.stringify({...file,finished:picture},null,2):text;}
 export function readMotion(text){
  const suite=decodeProject(text);if(suite){if(!suite.motion)throw Error('This 3D project has no 2D scene. Export a PNG render or GLB for the destination app.');return {project:parseProject(JSON.stringify(suite.motion)).project,warnings:[`Converted the portable scene from ${suite.app}. Open this file in its original app to recover the complete native project.`]};}
  if(/^\s*\{/.test(text))return parseProject(text);

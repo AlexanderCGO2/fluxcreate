@@ -22,6 +22,16 @@ A local layered image and graphic design studio in the FluxCreate suite. Start a
 - Local PNG, JPEG, WebP, GIF (first frame), and SVG import by file picker, drag/drop, or paste. Images stay embedded in the saved project.
 - IndexedDB autosave on this device and origin. Save a project file for a portable backup.
 
+### Start and finish
+
+**New canvas** starts from your own picture (the canvas takes its shape), your words or a sketch. What you write under "What is it about?" is kept in the project as `brief`. It is a note for you: it is shown again before you export and the note is not sent to any AI. (With **Your words**, the same words also become a text layer, which AI requests can see like any other layer.)
+
+The export dialog lists things worth a look, such as a photo enlarged past its real size, a layer outside the canvas or sample words left in a text. The list is plain measurement, says nothing about taste and never blocks an export.
+
+A saved project also holds the finished picture, in the optional top-level field `finished` (`FluxCreate/shared/finished.mjs`): a PNG at full size, or a WebP when the PNG would pass 24 MB. If a later or damaged file can't be opened for editing, FluxFoto opens that picture as one photo layer and says so. The file itself is unchanged.
+
+Check: `pnpm test:start-finish`.
+
 ## Compatible formats
 
 - `.fluxoto` saves the full native project and a validated portable FluxMotion scene inside a versioned FluxCreate envelope. Other suite studios can import the portable scene; reopening in FluxFoto restores all native editing details. Projects with an effect stack are saved as project version 2 and projects with repairs as version 3, which older copies of FluxFoto refuse to open. All other projects stay version 1.
