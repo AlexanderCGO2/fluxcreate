@@ -3,6 +3,7 @@ import {mkdir,readFile,writeFile,link,unlink} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {connectionStatus} from './ai.mjs';
+import {readAISwitch,changeAISwitch,keepBrowserSwitch} from './ai-switch.mjs';
 import {loadConnection} from '../../Haidini/server/connection.mjs';
 import {cloudflareFor,cloudflareCookieName,resolveCloudflareConnection,publicCloudflareStatus,validateCloudflare,sealCloudflareConnection,checkCloudflareToken,CLOUDFLARE_TTL} from './cloudflare-connection.mjs';
 
@@ -57,6 +58,7 @@ export async function resolveRequestConnection(req,options={}){
  const apiKey=reason?'':process.env.AI_GATEWAY_API_KEY||'';
  return Object.freeze({apiKey,model:process.env.FLUXINI_MODEL||'anthropic/claude-sonnet-5',scopeId:apiKey?fingerprint(apiKey):'suite:unavailable',mode:'suite',available:!!apiKey,...(reason?{reason}:{}),cloudflare});
 }
+const savedStatus=()=>connectionStatus(undefined,true);
 function send(res,status,body){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});res.end(JSON.stringify(body));}
 async function safeBody(req,fields=['apiKey']){
  if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw fail('Send JSON content.',415);
@@ -83,12 +85,13 @@ export async function checkGatewayKey(apiKey,{fetchImpl=fetch}={}){
 function sameOrigin(req,hosted){const expected=(hosted?'https:':'http:')+'//'+req.headers.host;return req.headers.origin===expected&&req.headers['sec-fetch-site']!=='cross-site';}
 const attempts=new Map();
 function limitChecks(req){const now=Date.now();for(const[k,v]of attempts)if(v.until<=now)attempts.delete(k);const id=req.socket?.remoteAddress||'hosted';const entry=attempts.get(id)||{count:0,until:now+60000};if(++entry.count>12||(!attempts.has(id)&&attempts.size>=1000))throw fail('Too many connection checks. Try again in a minute.',429);attempts.set(id,entry);}
-async function publicStatus(connection,status=connectionStatus){
+async function publicStatus(connection,status=savedStatus){
  if(connection!==undefined)return {mode:connection.mode,available:connection.available,configured:connection.mode==='personal',storage:'browser',...(connection.expiresAt?{expiresAt:connection.expiresAt}:{}),...(connection.reason?{reason:connection.reason}:{})};
  const suite=await status();return{mode:suite.available?'suite':'none',available:!!suite.available,configured:false,storage:'browser',...(suite.reason?{reason:suite.reason}:{})};
 }
-export async function handleSettings(req,res,route,{hosted=false,key,validate=checkGatewayKey,status=connectionStatus,validateCloudflare:checkCloudflare=checkCloudflareToken}={}){
+export async function handleSettings(req,res,route,{hosted=false,key,validate=checkGatewayKey,status=savedStatus,validateCloudflare:checkCloudflare=checkCloudflareToken}={}){
  if(['/settings/cloudflare','/settings/cloudflare/check'].includes(route))return handleCloudflareSettings(req,res,route,{hosted,key,checkCloudflare});
+ if(route==='/settings/ai')return handleAISwitch(req,res,hosted);
  if(!['/settings/connection','/settings/connection/check'].includes(route))return false;
  try{
   if(req.headers['sec-fetch-site']==='cross-site'||(req.headers.origin&&!sameOrigin(req,hosted)))throw fail('Open settings from your FluxCreate workspace.',403);
@@ -110,6 +113,19 @@ export async function handleSettings(req,res,route,{hosted=false,key,validate=ch
   res.setHeader('Set-Cookie',`${name}=${sealConnection({v:1,apiKey,expiresAt},wrappingKey)}${attributes}; Max-Age=31536000`);
   send(res,200,{mode:'personal',available:true,configured:true,storage:'browser',expiresAt,credits:result.credits});
  }catch(error){send(res,error.status||500,{error:error.status?error.message:'Connection settings could not be updated.'});}
+ return true;
+}
+async function handleAISwitch(req,res,hosted){
+ try{
+  if(req.headers['sec-fetch-site']==='cross-site'||(req.headers.origin&&!sameOrigin(req,hosted)))throw fail('Open settings from your FluxCreate workspace.',403);
+  const state=readAISwitch();
+  if(req.method==='GET'){if(hosted&&!state.on&&!state.locked)keepBrowserSwitch(res,false);send(res,200,state);return true;}
+  if(req.method!=='POST')throw fail('Method not allowed.',405);
+  if(!sameOrigin(req,hosted))throw fail('Change AI settings from your FluxCreate workspace.',403);
+  const input=await safeBody(req,['on']);if(typeof input.on!=='boolean')throw fail('Choose whether AI is on or off.');
+  if(state.locked)throw fail('The owner of this server turned AI off for everyone.',409);
+  send(res,200,await changeAISwitch(res,input.on,hosted));
+ }catch(error){send(res,error.status||500,{error:error.status?error.message:'The AI switch could not be changed.'});}
  return true;
 }
 async function handleCloudflareSettings(req,res,route,{hosted,key,checkCloudflare}){

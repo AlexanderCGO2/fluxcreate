@@ -54,6 +54,10 @@ Set the server-only `FLUXCREATE_DATABASE_URL` to a Postgres connection string to
 
 Records belong to a personal Gateway connection, or to the whole workspace when the shared server connection is used. Everyone who can open the workspace can then read that shared history, including prompts, and change its limits. See [FluxLab jobs, limits and history](../../FluxLab/README.md#jobs-limits-and-history).
 
+## Turning AI off
+
+Set the server-only `FLUXCREATE_AI=off` to refuse every new AI request for everyone; the switch in General settings is then locked. Without it, each browser has its own switch, kept in the `__Host-fluxcreate_ai` cookie. MCP clients outside that browser do not send the cookie, so only `FLUXCREATE_AI=off` stops them.
+
 ## Optional Cloudflare music and text fallback
 
 General settings accepts a separate Cloudflare account ID, gateway ID and API token in an encrypted HttpOnly cookie. Saving marks it configured, not verified. Check token verifies only token activity; account scope, Workers AI Read permission, model access, stored BYOK keys and credits require separate verification. Enable Music and Text fallback independently. Existing Vercel personal credentials remain unchanged; missing/invalid personal settings never silently charge workspace Cloudflare.

@@ -11,6 +11,7 @@ import {sendVideoContent} from '../../FluxLab/server/video-media.mjs';
 import {planChange,modelStatus} from '../../Haidini/server/planner.mjs';
 import {parseProject} from '../../Haidini/src/engine/project.ts';
 import {buildSceneContext} from '../../Haidini/src/flux/context.ts';
+import {withBrowserSwitch} from './ai-switch.mjs';
 import {handleSettings,resolveRequestConnection} from './settings.mjs';
 import {createAgentsService} from '../../FluxAgents/server/hosted.mjs';
 
@@ -26,7 +27,7 @@ export function createHostedHandler({services={},lab=createJobLab({hosted:true,k
  const editors=new Map(Object.entries(services));for(const id of ['fluxoto','fluxidesign','fluximiere','flux3d'])if(!editors.has(id))editors.set(id,createAIService(id));if(!editors.has('fluxiffects'))editors.set('fluxiffects',createMotionAI());
  const sceneEditor={appId:'fluxini',recorded:!!scenePlanner.recorded,plan:(body,{connection,signal,beforeSubmit})=>{const input=prepareSceneRequest(body);return scenePlanner(input.project,input.intent,input.memory,undefined,input.selection,signal,{connection,beforeSubmit,mode:body.mode||'edit',scope:body.scope||'composition'});}};
  const mcp=new Map([...apps].map(appId=>[appId,createEditorMcpHandler({appId,service:lab,hosted:true,editor:appId==='fluxini'?sceneEditor:editors.has(appId)?{appId,recorded:!!editors.get(appId).recorded,plan:(body,options)=>editors.get(appId).plan(body,options)}:undefined})]));
- return async(req,res)=>{try{const url=new URL(req.url,'https://workspace.invalid'),match=url.pathname.match(/^\/api\/([^/]+)(\/.*)?$/),appId=match?.[1],route=match?.[2]||'/';if(!apps.has(appId))fail('Unknown workspace.',404);const host=req.headers.host,origin=req.headers.origin;if(origin){let incoming;try{incoming=new URL(origin);}catch{fail('Invalid request origin.',403);}if(incoming.host!==host||!['http:','https:'].includes(incoming.protocol))fail('Open this request from your FluxCreate workspace.',403);}if(req.headers['sec-fetch-site']==='cross-site')fail('Open this request from your FluxCreate workspace.',403);
+ return(req,res)=>withBrowserSwitch(req,async()=>{try{const url=new URL(req.url,'https://workspace.invalid'),match=url.pathname.match(/^\/api\/([^/]+)(\/.*)?$/),appId=match?.[1],route=match?.[2]||'/';if(!apps.has(appId))fail('Unknown workspace.',404);const host=req.headers.host,origin=req.headers.origin;if(origin){let incoming;try{incoming=new URL(origin);}catch{fail('Invalid request origin.',403);}if(incoming.host!==host||!['http:','https:'].includes(incoming.protocol))fail('Open this request from your FluxCreate workspace.',403);}if(req.headers['sec-fetch-site']==='cross-site')fail('Open this request from your FluxCreate workspace.',403);
  if(await handleSettings(req,res,route,{hosted:true}))return;
  const connection=await resolveRequestConnection(req,{hosted:true});
  if(route==='/mcp')return mcp.get(appId)(req,res,{connection});
@@ -56,6 +57,6 @@ export function createHostedHandler({services={},lab=createJobLab({hosted:true,k
  if(editors.has(appId)&&route==='/ai/plan')return answer(res,200,await planned(editors.get(appId),editors.get(appId).plan,await bodyFor(req,1100000)));
  if(appId==='fluxini'&&route==='/plan')return answer(res,200,await planned(sceneEditor,sceneEditor.plan,await bodyFor(req,1100000)));
  fail('Unknown service endpoint.',404);
- }catch(e){const known=Number.isInteger(e?.status)&&e.status>=400&&e.status<=599;answer(res,known?e.status:500,{error:known?e.message:'The request could not be completed. Try again.',...directorErrorFields(e),...(known?outcomeFields(e):{})});}};
+ }catch(e){const known=Number.isInteger(e?.status)&&e.status>=400&&e.status<=599;answer(res,known?e.status:500,{error:known?e.message:'The request could not be completed. Try again.',...directorErrorFields(e),...(known?outcomeFields(e):{})});}});
 }
 export default createHostedHandler();

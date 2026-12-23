@@ -2,7 +2,11 @@ import React,{useEffect,useRef,useState} from 'react';
 import {Download} from 'lucide-react';
 import {createModelClient} from '../../FluxFX/ai/client.mjs';
 import {megabytes} from '../../FluxFX/ai/models.mjs';
-export const ai=createModelClient();
+import {createAISwitch} from '../../FluxCreate/shared/ai-switch.mjs';
+const aiSwitch=createAISwitch({app:'fluxoto'});
+export const ai=createModelClient({allowed:aiSwitch.require});
+// Turning AI off in General settings also ends work that is already running on this device.
+aiSwitch.whenOff(()=>ai.stop());
 
 // Asks before the first download, then runs the work. `need` describes the open question, if there is one.
 export function useModels(onError){
