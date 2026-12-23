@@ -8,7 +8,7 @@ FluxVideo uses the effect stack and engine in `FluxFX`, the same ones as FluxFot
 - `clip.type: 'adjustment'` has no picture. Its stack changes everything on the tracks below it, and its opacity is the strength.
 - Keyframe times are seconds on the clip's own clock. `clip.fxOffset` says how much of that clock was trimmed away, so trims, splits, ripple, rolling and slide edits never rewrite a keyframe.
 - `effect.area` limits one effect to a part of the picture. See [Areas](#areas).
-- A project with effects or an adjustment clip is saved as version 3, and as version 4 when an effect has an area. Older releases refuse it instead of dropping the effects. Without them the version is unchanged.
+- A project with effects or an adjustment clip is saved as version 3, and as version 4 when an effect has an area. Older releases refuse it instead of dropping the effects. Without them the version is unchanged. [Simulation clips](SIMULATIONS.md) make it version 5.
 
 `src/effects.mjs` holds the rules and needs no browser. `src/effect-renderer.mjs` draws. Which frame is showing still comes from `src/frame-time.mjs` alone.
 
@@ -39,7 +39,7 @@ Looks can be saved, downloaded as a file, and read from a FluxFoto project. Each
 
 ## Checks
 
-`node --test tests/effects.test.mjs` covers the rules. `pnpm test:effects` compares monitor, stills and decoded movies in a real browser and uses the panel. Add `--part=picture`, `copies`, `panel` or `areas` to run one part. `areas` uses a stand-in for the model. `--part=model` follows a real shot with the real model; the top of the script names what it needs. Set `FLUXCREATE_TEST_BROWSER=chromium` to use Playwright's Chromium instead of Edge.
+`node --test tests/effects.test.mjs` covers the rules. `pnpm test:effects` compares monitor, stills and decoded movies in a real browser and uses the panel. Add `--part=picture`, `copies`, `panel`, `areas` or `scenes` to run one part. `areas` uses a stand-in for the model. `--part=model` follows a real shot with the real model; the top of the script names what it needs. Set `FLUXCREATE_TEST_BROWSER=chromium` to use Playwright's Chromium instead of Edge.
 
 ## Limits
 
@@ -48,6 +48,6 @@ Looks can be saved, downloaded as a file, and read from a FluxFoto project. Each
 - Outlines come from a 256 by 256 map, so hair and other fine edges are approximate. Soft edge hides some of that.
 - Following has not been timed on a graphics card. Without one, each picture can take many seconds; the panel shows the time left.
 - Playback speed has not been measured on a graphics card.
-- Motion exchange (`.flux.md`) and EDL do not carry effects or adjustment clips, and say so.
-- Position, scale, opacity and volume of a clip cannot be keyframed. Only effect settings and effect strength can.
+- Motion exchange (`.flux.md`) and EDL do not carry effects, adjustment clips or simulations, and say so.
+- Position, scale, opacity and volume of a clip cannot be keyframed. Only effect settings, effect strength and the place of a simulation can.
 - Colors are 8-bit sRGB on input and output. HDR footage is not color managed.

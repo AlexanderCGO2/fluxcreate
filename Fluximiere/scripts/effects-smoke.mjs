@@ -8,6 +8,8 @@ import {fileURLToPath} from 'node:url';
 import {serve} from './serve.mjs';
 import {createProject,makeClip,toMotion,validateProject,splitClip} from '../src/model.mjs';
 import {newEffect} from '../../FluxFX/format.mjs';
+import {newScene} from '../../FluxFX/scenes.mjs';
+import {encodeLoops} from '../src/areas.mjs';
 import {encodeProject} from '../../FluxCreate/shared/browser.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url)),bundle=fileURLToPath(new URL(`../dist/effects-test-${process.pid}.js`,import.meta.url));
@@ -21,7 +23,7 @@ const server=await serve(0),browser=await chromium.launch({...(executablePath?{e
  ...(part==='model'?['--disable-features=LocalNetworkAccessChecks']:[])]});
 const page=await browser.newPage({viewport:{width:1600,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
 const failures=[],check=async(name,run)=>{try{const note=await run();console.log('PASS',name,note?`(${note})`:'');}catch(error){failures.push(name);console.log('FAIL',name,'\n    ',error.message.split('\n').slice(0,14).join('\n     '));}};
-// The parts do not depend on each other: --part=picture, copies, panel or areas runs one of them.
+// The parts do not depend on each other: --part=picture, copies, panel, areas or scenes runs one of them.
 // --part=model follows a real shot with the real selection model. It needs FLUX_MODELS (the model files) and FLUX_SHOT (a video), and FLUX_CLICK=across,down.
 const W=320,H=180,FPS=30;
 const key=(time,value,ease='linear')=>({time,value,ease}),stack=(...effects)=>({version:1,effects}),fx=(name,settings,more={})=>newEffect(name,{settings,...more});
@@ -212,11 +214,61 @@ try{
  });
  await check('fixing after the cut and following back keeps what is on the other side',async()=>{
   await page.getByRole('button',{name:'Go to end'}).click();await effects.getByRole('button',{name:'Fix here'}).click();await page.getByRole('group',{name:'Select on the monitor'}).waitFor();await page.mouse.click(...await at(disc(59)));
-  await page.getByRole('button',{name:'Use selection'}).click();await effects.getByRole('button',{name:'Follow to the start'}).click();await page.getByText('Following stopped at a cut').waitFor({timeout:60000});await effects.getByText('Outlined for the whole clip').waitFor();
+  // The message of the check before must be gone, or it would be taken for this one.
+  await page.getByRole('button',{name:'Use selection'}).click();await page.getByText('Following stopped at a cut').waitFor({state:'hidden'});await effects.getByRole('button',{name:'Follow to the start'}).click();await page.getByText('Following stopped at a cut').waitFor({timeout:60000});await effects.getByText('Outlined for the whole clip').waitFor();
   const o=(await saved()).outlines[0];assert.equal(o.frames.length,60);assert.equal(new Set(o.frames.slice(45)).size,15);
  });
  await check('taking the area away removes its outline, and undo brings both back',async()=>{
   await where.selectOption('');assert.equal((await saved()).outlines?.length??0,0);await undo.click();const p=await saved();assert.equal(p.outlines.length,1);assert.equal(areaOf(p).shape,'outline');
+ });
+ await check('a simulation goes behind something selected from its own panel, and follows only where it is needed',async()=>{
+  await open(scene([video('shot',0,60,0)]));await toStart();await page.locator('.media-panel').getByRole('button',{name:'Simulations'}).click();await page.locator('.media-panel').getByRole('button',{name:/^Smoke/}).click();
+  const smoke=page.getByRole('region',{name:'Smoke',exact:true}),length=page.getByRole('spinbutton',{name:'Duration',exact:true});await length.fill('0.5');await length.press('Enter');
+  await smoke.getByRole('combobox',{name:'What it goes behind'}).selectOption('select');await page.getByRole('group',{name:'Select on the monitor'}).waitFor();await page.mouse.click(...await at(disc(0)));await page.getByRole('button',{name:'Use selection'}).click();
+  await smoke.getByText('Outlined on one picture').waitFor();await smoke.getByRole('button',{name:'Follow to the end'}).click();await smoke.getByText('Outlined for the whole clip').waitFor({timeout:60000});await shot('simulation-behind');
+  const p=await saved(),c=p.clips.find(c=>c.type==='scene');assert.equal(p.version,5);assert.equal(c.scene.behind,p.outlines[0].id);assert.equal(p.outlines[0].frames.length,15);
+  await smoke.getByRole('combobox',{name:'What it goes behind'}).selectOption('');assert.equal((await saved()).outlines?.length??0,0);
+ });
+ }
+ if(runs('scenes')){
+ // Smoke, sparks, water and 3D type as clips. The outline is a box at the left, standing in for something that was selected.
+ const run=(kind,start,frames,extra={},more={})=>{const {version,place,settings}=newScene(kind,more);return makeClip('scene',{id:kind,name:kind,track:'V2',start:start/FPS,duration:frames/FPS,sourceIn:1,x:W/2,y:H/2,width:W,height:H,...extra,scene:{version,kind,place,settings,...extra.scene}});};
+ const box=(x,y,w,h)=>encodeLoops([[x,y,x+w,y,x+w,y+h,x,y+h]]),outlines=[{id:'o',name:'Selection 1',assetId:'src',fps:FPS,first:0,frames:[box(.1,.1,.3,.8)]}];
+ const thick={settings:{amount:90,opacity:90,spread:60,rise:80},place:{x:35,y:90,size:120}},base=sequence(src,[video('footage',0,30,10)]);
+ const mixed=splitClip(sequence(src,[video('footage',0,30,10),run('smoke',0,30,{sourceIn:2,opacity:.8,fadeIn:.2,scene:{keyframes:{x:[key(2,35),key(3,60)]},behind:'o'},fx:stack(fx('exposure',{stops:.5}))},thick),run('sparks',6,24,{track:'V3'}),run('type',0,30,{track:'V4',sourceIn:0,scene:{keyframes:{turn:[key(0,-50),key(1,50)]}}},{place:{y:30,size:60}})],{outlines}),'smoke',.5,'smoke-b');
+ const same=async(p,frames)=>{await open(p);await toStart();const worst=[];for(let i=0;i<=Math.max(...frames);i++){if(i)await page.keyboard.press('ArrowRight');if(!frames.includes(i))continue;worst.push(await page.evaluate(async([p,t])=>{const want=fxTest.pixels(await fxTest.still(p,t));let max=255;for(let i=0;i<100&&max>1;i++){await new Promise(r=>setTimeout(r,100));max=fxTest.compare(fxTest.pixels(fxTest.monitor()),want).max;}return max;},[p,i/FPS]));}return worst;};
+ await check('every simulation draws something over the footage and leaves the rest alone',async()=>{
+  const out=[];for(const kind of ['smoke','sparks','water','type']){const p=sequence(src,[video('footage',0,30,10),run(kind,0,30,{sourceIn:kind==='water'?.8:kind==='type'?0:2})]);out.push([kind,...await page.evaluate(async([a,b])=>{const x=fxTest.pixels(await fxTest.still(a,.2)),y=fxTest.pixels(await fxTest.still(b,.2));let n=0;for(let i=0;i<x.data.length;i+=4)if(Math.abs(x.data[i]-y.data[i])+Math.abs(x.data[i+1]-y.data[i+1])+Math.abs(x.data[i+2]-y.data[i+2])>12)n++;return [n/(x.data.length/4)];},[base,p])]);}
+  for(const [kind,share]of out)assert.ok(share>.002&&share<.9,`${kind} changed ${share}`);return out.map(([k,v])=>`${k} ${(v*100).toFixed(1)}%`).join(', ');
+ });
+ await check('the paused monitor and a still export are the same picture, also across a split',async()=>{const worst=await same(mixed,[0,5,14,15,16,29]);assert.ok(Math.max(...worst)<=1,`largest differences ${worst}`);return `largest difference ${Math.max(...worst)} of 255`;});
+ await check('a decoded movie matches the stills',async()=>{
+  const began=Date.now(),means=await page.evaluate(async p=>{const {frames}=await fxTest.movie(p),out=[];for(let i=0;i<frames.length;i+=5)out.push(fxTest.compare(fxTest.pixels(frames[i]),fxTest.pixels(await fxTest.still(p,i/30))).mean);return out;},mixed);assert.equal(means.length,6);assert.ok(Math.max(...means)<6,`${means}`);return `mean difference up to ${Math.max(...means).toFixed(1)}, ${((Date.now()-began)/1000).toFixed(0)} s`;
+ });
+ await check('smoke behind a selection leaves the selected part untouched',async()=>{
+  const make=behind=>sequence(src,[video('footage',0,30,10),run('smoke',0,30,{sourceIn:3,scene:behind?{behind:'o'}:{}},thick)],{outlines}),read=p=>page.evaluate(async p=>{const s=await fxTest.still(p,.5);return [fxTest.mean(s,50,40,60,100),fxTest.mean(s,140,60,40,80)];},p),[plain,front,back]=[await read(base),await read(make(false)),await read(make(true))];
+  assert.ok(Math.abs(front[0]-plain[0])>3,`in front ${front} from ${plain}`);assert.ok(Math.abs(back[0]-plain[0])<.2,`behind ${back} from ${plain}`);assert.ok(Math.abs(back[1]-front[1])<.2,`beside it ${back} against ${front}`);
+ });
+ await check('playback keeps the simulation moving',async()=>{
+  await open(sequence(src,[makeClip('card',{id:'bg',name:'bg',color:'#203040',secondary:'#203040',duration:4,x:W/2,y:H/2,width:W,height:H}),run('smoke',0,120,{sourceIn:0},thick)],{duration:4}));await toStart();await page.waitForTimeout(500);await page.locator('.play-button').click();
+  const seen=await page.evaluate(async()=>{const out=[];let last=null;for(let i=0;i<12;i++){await new Promise(r=>setTimeout(r,250));const now=fxTest.pixels(fxTest.monitor());if(last)out.push(fxTest.compare(last,now).mean);last=now;}return out;});await page.keyboard.press('Space');
+  assert.ok(seen.filter(v=>v>.05).length>=6,`changes ${seen.map(v=>v.toFixed(2))}`);
+ });
+ await check('what cannot be drawn is refused in plain words',async()=>{
+  const many=sequence(src,Array.from({length:5},(_,i)=>run('sparks',0,30,{id:`s${i}`,name:`s${i}`,track:`V${i+1}`},{settings:{seed:i+1}}))),said=await page.evaluate(async([many,one])=>{const say=async run=>{try{await run();return 'done';}catch(e){return e.message;}};return [await say(()=>fxTest.still(many,.2)),await say(()=>fxTest.movie(one,{mode:'realtime'}))];},[many,mixed]);
+  assert.match(said[0],/Up to 4 simulations/);assert.match(said[1],/cannot be exported in real time/);
+ });
+ await check('the panel adds, places, animates and undoes a simulation',async()=>{
+  const bin=page.locator('.media-panel'),panel=name=>page.getByRole('region',{name,exact:true}),last=()=>page.evaluate(()=>new Promise(resolve=>setTimeout(()=>{const r=indexedDB.open('fluxcreate-local');r.onsuccess=()=>{const g=r.result.transaction('projects').objectStore('projects').get('fluximiere-project-v1');g.onsuccess=()=>{r.result.close();resolve(g.result.clips.find(c=>c.type==='scene'));};};},700)));
+  await open(validateProject({...createProject(),name:'Smoke'}));await toStart();await bin.getByRole('button',{name:'Simulations'}).click();await bin.getByRole('button',{name:/^Smoke/}).click();
+  let c=await last();assert.equal(c.scene.kind,'smoke');assert.equal(c.sourceIn,3);assert.equal(c.track,'V3');await page.waitForTimeout(3000);await shot('simulation');
+  const dot=page.locator('.scene-anchor circle'),from=await dot.boundingBox();await page.mouse.move(from.x+from.width/2,from.y+from.height/2);await page.mouse.down();await page.mouse.move(from.x-80,from.y+20,{steps:5});await page.mouse.up();
+  c=await last();assert.ok(c.scene.place.x<45,`x ${c.scene.place.x}`);await page.getByRole('button',{name:'Undo'}).click();assert.equal((await last()).scene.place.x,50);
+  const smoke=panel('Smoke');await smoke.getByRole('button',{name:'Add keyframe for Smoke size'}).click();const ruler=await page.locator('.time-ruler').boundingBox();await page.mouse.click(ruler.x+ruler.width*.15,ruler.y+12);
+  const size=smoke.getByRole('spinbutton',{name:'Smoke size number',exact:true});await size.fill('200');await size.press('Enter');c=await last();assert.deepEqual(c.scene.keyframes.size.map(k=>k.value),[100,200]);assert.equal(c.scene.keyframes.size[0].time,3);assert.equal(await page.locator('.clip-key').count(),2);
+  const running=smoke.getByRole('spinbutton',{name:'Smoke running for number',exact:true});await running.fill('5');await running.press('Enter');c=await last();assert.equal(c.sourceIn,5);assert.equal(c.scene.keyframes.size[0].time,5);
+  await smoke.getByRole('button',{name:'Another variation'}).click();assert.notEqual((await last()).scene.settings.seed,c.scene.settings.seed);
+  await bin.getByRole('button',{name:/^3D type/}).click();const words=panel('3D type').getByRole('textbox',{name:'Text',exact:true});await words.fill('Hello');await words.press('Enter');await page.waitForTimeout(2500);await shot('simulation-type');
  });
  }
  if(runs('model')){
