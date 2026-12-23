@@ -1,5 +1,6 @@
 import {generateRoutedObject,providerRefused} from '../../FluxCreate/server/ai-routing.mjs';
 import {snapshotCloudflare,cloudflareFor} from '../../FluxCreate/server/cloudflare-connection.mjs';
+import {offStatus} from '../../FluxCreate/server/ai-switch.mjs';
 import {validatePlannerScope} from './scene-planner-scope.mjs';
 import { generateObject } from 'ai';
 import { createGateway } from '@ai-sdk/gateway';
@@ -7,12 +8,12 @@ import { z } from 'zod';
 import { CommandSchema, validatePatch, ProjectError } from '../src/engine/project.ts';
 import { CATALOG } from '../src/engine/catalog.ts';
 
-const PlannerCommandSchema=z.discriminatedUnion('op',CommandSchema.options.filter(schema=>!['studioObject','picture'].includes(schema.shape.op.value)));
+const PlannerCommandSchema=z.discriminatedUnion('op',CommandSchema.options.filter(schema=>!['studioObject','picture','look'].includes(schema.shape.op.value)));
 const Answer = z.object({summary:z.string().max(400),commands:z.array(PlannerCommandSchema).max(32)});
 const snapshotConnection=value=>value===undefined?undefined:Object.freeze({apiKey:typeof value?.apiKey==='string'&&value.apiKey.length<=4096&&!/\s/.test(value.apiKey)?value.apiKey:'',model:typeof value?.model==='string'&&value.model.length<=200&&value.model?value.model:'anthropic/claude-sonnet-5',scopeId:typeof value?.scopeId==='string'?value.scopeId.slice(0,200):'',available:value?.available!==false,cloudflare:snapshotCloudflare(value?.cloudflare)});
 export function modelStatus(connection) {
-  if(connection!==undefined){const value=snapshotConnection(connection);return {available:!!value.apiKey&&value.available,provider:'Flux / AI Gateway',model:value.model};}
-  return {available:!!process.env.AI_GATEWAY_API_KEY,provider:'Flux / AI Gateway',model:process.env.FLUXINI_MODEL||'anthropic/claude-sonnet-5'};
+  if(connection!==undefined){const value=snapshotConnection(connection);return {available:!!value.apiKey&&value.available,provider:'Flux / AI Gateway',model:value.model,...offStatus()};}
+  return {available:!!process.env.AI_GATEWAY_API_KEY,provider:'Flux / AI Gateway',model:process.env.FLUXINI_MODEL||'anthropic/claude-sonnet-5',...offStatus()};
 }
 export async function planChange(project,intent,memory,generate=generateObject,selection=[],signal,{connection,mode='edit',scope='composition',beforeSubmit}={}) {
   if(!['edit','explain'].includes(mode)||!['selection','composition'].includes(scope))throw new ProjectError('Choose a valid AI action and scope.');

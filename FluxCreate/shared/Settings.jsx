@@ -1,8 +1,9 @@
 import React, {useCallback, useEffect, useId, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {Settings2, X, KeyRound, ShieldCheck, ArrowUpRight, Eye, EyeOff, Check, LoaderCircle, CircleAlert, Sparkles, Monitor} from 'lucide-react';
+import {Settings2, X, KeyRound, Power, ShieldCheck, ArrowUpRight, Eye, EyeOff, Check, LoaderCircle, CircleAlert, Sparkles, Monitor} from 'lucide-react';
 import {apiURL, isPublicDemo} from './hosting.mjs';
 import {notifyConnectionChanged, subscribeConnectionChanges} from './connection-events.mjs';
+import {createAISwitch} from './ai-switch.mjs';
 import {CloudflareConnection} from './CloudflareConnection.jsx';
 import './settings.css';
 
@@ -10,6 +11,38 @@ export function SettingsButton({appId, className = '', theme}) {
   const [open, setOpen] = useState(false);
   if (isPublicDemo()) return null;
   return <><button type="button" className={`fc-settings-trigger ${className}`} aria-label="General settings" title="General settings" onClick={() => setOpen(true)}><Settings2 size={17}/></button>{open && <SettingsDialog appId={appId} theme={theme} onClose={() => setOpen(false)}/>}</>;
+}
+
+const WHERE = {
+  computer: 'This applies to every studio, connected assistant and FluxAgents run on this computer.',
+  browser: 'This applies to every studio in this browser. Other browsers and assistants connected from elsewhere are not changed.',
+  server: 'The owner of this server turned AI off for everyone.',
+};
+function AISwitch({appId}) {
+  const [control] = useState(() => createAISwitch({app: appId})), [state, setState] = useState(null), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const alive = useRef(true), turn = useRef(0), id = useId();
+  const show = async work => {
+    const mine = ++turn.current;
+    try {const next = await work(); if (alive.current && mine === turn.current) {setState(next); setError('');} return true;}
+    catch (failure) {if (alive.current && mine === turn.current) setError(failure.name === 'TypeError' || failure.name === 'TimeoutError' ? 'The AI switch could not be reached. Try again.' : failure.message); return false;}
+  };
+  useEffect(() => {
+    alive.current = true; show(control.read);
+    const stop = subscribeConnectionChanges(() => show(control.read));
+    return () => {alive.current = false; stop();};
+  }, [control]);
+  async function change(on) {
+    setBusy(true);
+    if (await show(() => control.set(on))) notifyConnectionChanged();
+    if (alive.current) setBusy(false);
+  }
+  return <section className="fc-ai-switch" data-off={state?.on === false || undefined}>
+    <Power size={18}/><div><label htmlFor={id}>Use AI</label>
+      <p id={`${id}-about`}>{!state ? 'Checking…' : state.on ? 'AI only starts when you ask for it. Turn this off to stop all of it, including the models that run on your device.' : 'AI is off. No request is sent and no model runs. Everything you do by hand keeps working.'}{state && ` ${WHERE[state.scope]}`}</p>
+      {state?.on === false && <p>Results you already paid for can still be collected.</p>}
+      {error && <p role="alert" className="fc-settings-error">{error}</p>}</div>
+    <input id={id} type="checkbox" role="switch" checked={state?.on === true} disabled={!state || state.locked || busy} aria-describedby={`${id}-about`} onChange={event => change(event.target.checked)}/>
+  </section>;
 }
 
 export function SettingsDialog({appId, onClose, theme}) {
@@ -109,7 +142,7 @@ export function SettingsDialog({appId, onClose, theme}) {
     <section ref={dialog} className="fc-settings-dialog" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`} tabIndex={-1}>
       <aside className="fc-settings-sidebar"><div className="fc-settings-brand"><span>f</span>FluxCreate</div><span className="fc-settings-eyebrow">YOUR WORKSPACE</span><div className="fc-settings-section" aria-current="page"><Settings2 size={16}/>General<span/></div><div className="fc-settings-sidebar-note"><Sparkles size={20}/><p>Your connection.<br/>Every creative space.</p></div></aside>
       <div className="fc-settings-content"><header><div><span className="fc-settings-eyebrow">PREFERENCES</span><h2 id={`${id}-title`}>General settings</h2><p id={`${id}-description`}>A little setup. A world of possibility.</p></div><button type="button" className="fc-settings-close" aria-label="Close general settings" disabled={saving} onClick={onClose}><X size={19}/></button></header>
-        <div className="fc-settings-scroll"><div className="fc-settings-heading"><span className="fc-settings-key-icon"><KeyRound size={21}/></span><div><h3>AI connection</h3><p>One key. All your creative tools.</p></div><span className={`fc-settings-badge ${status?.available ? 'ready' : ''}`}><i/>{busy === 'loading' && !status ? 'Checking' : status?.available ? 'Connected' : 'Not connected'}</span></div>
+        <div className="fc-settings-scroll"><AISwitch appId={appId}/><div className="fc-settings-heading"><span className="fc-settings-key-icon"><KeyRound size={21}/></span><div><h3>AI connection</h3><p>One key. All your creative tools.</p></div><span className={`fc-settings-badge ${status?.available ? 'ready' : ''}`}><i/>{busy === 'loading' && !status ? 'Checking' : status?.available ? 'Connected' : 'Not connected'}</span></div>
           <div className={`fc-settings-status ${invalid ? 'invalid' : ''}`}><div><strong>{busy === 'loading' && !status ? 'Checking your connection…' : name}</strong><span>{personal ? 'JUST FOR YOU' : status?.mode === 'suite' ? 'WORKSPACE DEFAULT' : 'AI GATEWAY'}</span></div><p>{description}</p>{status?.reason && <p className="fc-settings-reason">{status.reason}</p>}{personal && expiration && <small>Saved until {expiration}. You can remove it anytime.</small>}</div>
           {appId === 'fluxagents' && <p className="fc-settings-run-note"><CircleAlert size={16}/><span>FluxAgents background workflows use the suite connection. Personal browser keys apply to interactive studio AI; each live workflow shows its billing connection before starting.</span></p>}
           <form onSubmit={event => {event.preventDefault(); if (apiKey.trim()) perform('save');}}>

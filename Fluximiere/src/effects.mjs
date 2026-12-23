@@ -90,13 +90,3 @@ export function readLookFile(text,fileName=''){
   const title=photo.name||fileName.replace(/\.[^.]+$/,'');
   return {looks:layers.map(l=>cleanLook(layers.length>1?`${title} · ${l.name}`:title,l.fx.effects)),masked:layers.some(l=>l.fx.effects.some(e=>e.mask))};
 }
-/** Give the photos of an opened FluxFoto project their effects back. */
-export function carryPhotoEffects(project,photo,warnings){
-  const layers=new Map((photo?.layers??[]).filter(l=>l?.fx?.effects?.length).map(l=>[l.id,l.fx]));if(!layers.size)return {project,warnings};
-  let masked=false,depth=false;
-  const clips=project.clips.map(c=>{const fx=layers.get(c.id);if(!fx||c.type!=='image')return c;
-    // An effect limited to one area would otherwise cover the whole picture.
-    const whole=fx.effects.filter(e=>!e.mask?.enabled&&!needsDepth(e.effect)).map(({mask,...e})=>e);if(fx.effects.some(e=>e.mask?.enabled))masked=true;
-    if(fx.effects.some(e=>needsDepth(e.effect)||(fx.depth&&e.effect==='living-light')))depth=true;return whole.length?{...c,fx:{version:fx.version,effects:whole}}:c;});
-  return {project:{...project,clips},warnings:[...warnings.filter(w=>!w.startsWith('Effect stacks remain editable in FluxFoto')),...(masked?['Effects limited to a painted area were left out. FluxVideo cannot show them yet. Keep the FluxFoto project.']:[]),...(depth?['Depth was left out, with the effects that need it. Living Light stays, without relief and shadows. Keep the FluxFoto project.']:[])]};
-}

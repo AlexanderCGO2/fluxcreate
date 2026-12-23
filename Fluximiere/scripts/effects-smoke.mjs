@@ -13,7 +13,7 @@ import {encodeLoops} from '../src/areas.mjs';
 import {encodeProject} from '../../FluxCreate/shared/browser.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url)),bundle=fileURLToPath(new URL(`../dist/effects-test-${process.pid}.js`,import.meta.url));
-await build({stdin:{contents:"export * from './src/renderer.mjs';export {exportStill} from './src/video-export.mjs';export {effectsSupport} from './src/effect-renderer.mjs';export * from './src/preview-copies.mjs';export {Input,BlobSource,ALL_FORMATS,CanvasSink,Output,WebMOutputFormat,BufferTarget,CanvasSource,Quality,canEncodeVideo} from 'mediabunny';",resolveDir:root},bundle:true,format:'esm',outfile:bundle});
+await build({stdin:{contents:"export * from './src/renderer.mjs';export {exportStill} from './src/video-export.mjs';export {effectsSupport} from './src/effect-renderer.mjs';export * as foto from './scripts/fluxfoto-file.mjs';export * from './src/preview-copies.mjs';export {Input,BlobSource,ALL_FORMATS,CanvasSink,Output,WebMOutputFormat,BufferTarget,CanvasSource,Quality,canEncodeVideo} from 'mediabunny';",resolveDir:root},bundle:true,format:'esm',outfile:bundle});
 const script=`/effects-test-${process.pid}.js`;
 const part=process.argv.find(a=>a.startsWith('--part='))?.slice(7),runs=name=>part?part===name:name!=='model';
 const channel=process.env.FLUXCREATE_TEST_BROWSER??'msedge',shots=process.env.FLUXCREATE_TEST_SHOTS;
@@ -67,6 +67,13 @@ try{
   const worst=[];await toStart();
   for(let i=0;i<30;i++){if(i)await page.keyboard.press('ArrowRight');if(i%3)continue;worst.push(await page.evaluate(async([p,t])=>{const m=await fxTest.settled();return fxTest.compare(m,fxTest.pixels(await fxTest.still(p,t))).max;},[all,i/FPS]));}
   assert.ok(Math.max(...worst)<=1,`largest differences: ${worst}`);return `largest difference ${Math.max(...worst)} of 255`;
+ });
+ await check('a FluxFoto project looks the same here, with its effects applied once',async()=>{
+  const {text,plain}=await page.evaluate(()=>fxTest.api.foto.photoProject());
+  await page.locator('input[accept*=".fluximiere"]').setInputFiles({name:'photo.fluxoto',mimeType:'application/json',buffer:Buffer.from(text)});await page.getByRole('button',{name:'Clip: editable',exact:true}).waitFor();await page.waitForTimeout(300);
+  const found=await page.evaluate(async t=>{const m=await fxTest.settled();return fxTest.api.foto.compareWithPhoto(m,t);},text);await shot('fluxfoto-project');
+  assert.ok(plain>8,`the effects are visible at all: ${plain}`);for(const [name,mean]of Object.entries(found))assert.ok(mean<1.5,`${name} differs by ${mean.toFixed(1)} on average: ${JSON.stringify(found)}`);
+  await page.keyboard.press('Escape');return Object.entries(found).map(([k,v])=>`${k} ${v.toFixed(2)}`).join(', ');
  });
  await check('a decoded movie matches the stills on every frame',async()=>{
   const worst=await page.evaluate(async p=>{const {frames}=await fxTest.movie(p),out=[];for(let i=0;i<frames.length;i++)out.push(fxTest.compare(fxTest.pixels(frames[i]),fxTest.pixels(await fxTest.still(p,i/p.fps))).mean);return out;},all);

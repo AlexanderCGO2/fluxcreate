@@ -27,7 +27,7 @@ export function Dial({name,spec,value,disabled:locked,onEdit,onSettle,keys}){
       {keys.here?<select aria-label={`Movement after this keyframe for ${what}`} disabled={disabled} value={keys.here.ease} onChange={e=>keys.ease(e.target.value)}>{EASINGS.map(k=><option key={k} value={k}>{EASE[k]}</option>)}</select>:<span>{keys.outside?'Move the playhead onto this clip to change it.':`${keys.count} keyframe${keys.count===1?'':'s'}. Changing the value adds one here.`}</span>}</div>}</div>;
 }
 
-function Curves({curves,disabled,onEdit,onSettle}){
+export function Curves({curves,disabled,onEdit,onSettle}){
   const [channel,setChannel]=useState('rgb'),[picked,setPicked]=useState(null),svg=useRef(),drag=useRef(null),points=curves[channel];
   const at=e=>{const r=svg.current.getBoundingClientRect();return[clamp((e.clientX-r.left)/r.width,0,1),clamp(1-(e.clientY-r.top)/r.height,0,1)];};
   const change=next=>onEdit({...curves,[channel]:next});
@@ -44,7 +44,7 @@ function Curves({curves,disabled,onEdit,onSettle}){
     </svg><p>Click to add a point. Double-click or press Delete to remove it.</p></div>;
 }
 
-function Wheels({settings,def,disabled,onEdit,onSettle,keysFor}){
+export function Wheels({settings,def,disabled,onEdit,onSettle,keysFor}){
   return <div className="fx-wheels">{['shadows','midtones','highlights'].map(k=>{
     const hue=settings[k+'Hue'],amount=settings[k+'Amount'],a=hue*Math.PI/180,label=k[0].toUpperCase()+k.slice(1);
     const move=e=>{const r=e.currentTarget.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*2-1,y=(e.clientY-r.top)/r.height*2-1;onEdit({[k+'Hue']:Math.round((Math.atan2(y,x)*180/Math.PI+360)%360),[k+'Amount']:Math.round(Math.min(1,Math.hypot(x,y))*100)});};
