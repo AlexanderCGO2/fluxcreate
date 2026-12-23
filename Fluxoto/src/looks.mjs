@@ -1,6 +1,6 @@
 import {newEffect,normalizeStack} from '../../FluxFX/format.mjs';
 const KEY='fluxfoto-looks-v1',LIMIT=40;
-// A look carries effects but never masks, because a mask belongs to one picture.
+// A look carries effects but never masks or depth, because those belong to one picture.
 export const lookFromStack=(name,fx)=>({name:name.trim().slice(0,60),effects:fx.effects.map(({id,mask,author,note,...e})=>e)});
 export const stackFromLook=look=>normalizeStack({version:1,effects:look.effects.map(e=>{const {id}=newEffect(e.effect);return{...e,id,author:'you'};})});
 export function readLooks(storage=localStorage){

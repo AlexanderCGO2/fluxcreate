@@ -5,8 +5,8 @@ out vec2 at;void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);at=p;gl_Po
 const HEAD=`#version 300 es
 precision highp float;precision highp sampler3D;
 in vec2 at;out vec4 o;
-uniform sampler2D prev,low0,low1,low2,table,mask;uniform sampler3D cube;
-uniform vec4 rect;uniform vec2 step1,full;uniform float lod,aspect,opacity,blend,hasMask,invertMask,lumaMask,s[12];
+uniform sampler2D prev,low0,low1,low2,table,mask,depth;uniform sampler3D cube;
+uniform vec4 rect;uniform vec2 step1,full;uniform float lod,aspect,opacity,blend,hasMask,invertMask,lumaMask,hasDepth,s[12];
 float luma(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
 vec3 enc(vec3 c){c=max(c,0.);return mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c));}
 vec3 dec(vec3 c){c=max(c,0.);return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(.04045,c));}
@@ -57,6 +57,16 @@ export const EFFECT_SHADERS=Object.freeze({
   'grain@1':wrap(`float across=mix(3200.,420.,sqrt(s[1]/100.));vec2 size=aspect>1.?vec2(1.,1./aspect):vec2(aspect,1.);float px=across/max(full.x,full.y),fade=1./max(1.,px*1.1);
     vec2 p=uv*size*across;int n=int(s[3])*31;float g=film(p,n);vec3 k=mix(vec3(g),vec3(g,film(p+91.,n+3),film(p-57.,n+5)),s[2]/100.);
     vec3 e=enc(c);float l=clamp(luma(e),0.,1.);return dec(e+k*fade*s[0]/100.*.32*(.35+2.6*l*(1.-l)));`,NOISE),
+  // low1.r says how much of the blurred copy belongs here, so sharp areas keep every pixel of a large picture.
+  'depth-blur@1':wrap('vec4 q=texture(low0,uv);return q.a>0.?mix(c,q.rgb/q.a,clamp(texture(low1,uv).r,0.,1.)):c;'),
+  'depth-haze@1':wrap(`float far=1.-texture(depth,uv).r,from=s[1]/100.,t=smoothstep(from,max(s[2]/100.,from+.02),far);vec4 q=texture(low0,uv);
+    vec3 air=mix(vec3(.62),max(straight(q),vec3(.2)),.45)*vec3(1.+.12*s[3]/100.,1.,1.-.16*s[3]/100.);return mix(c,air,s[0]/100.*t*.95);`),
+  // The depth map is treated as a relief. Without one the picture is lit as a flat print.
+  'living-light@1':wrap(`vec2 wide=aspect>1.?vec2(1.,1./aspect):vec2(aspect,1.);float R=mix(.04,.6,s[8]/100.);vec4 g=hasDepth>.5?texture(depth,uv):vec4(0);
+    vec3 P=vec3(uv*wide,g.r*R),L=vec3(vec2(s[0],s[1])/100.*wide,mix(.02,R+.35,s[2]/100.)),v=L-P;float r=max(length(v),1e-4);
+    vec3 N=normalize(vec3(-g.gb*R,1.));float lit=max((dot(N,v/r)+.12)/1.12,0.),reach=mix(.05,.9,s[6]/100.),shade=0.;lit/=1.+pow(r/reach,2.)*3.;
+    if(hasDepth>.5&&s[9]>0.)for(int i=1;i<48;i++){float t=float(i)/48.;vec3 p=P+v*t;vec2 q=p.xy/wide;if(q.x<0.||q.y<0.||q.x>1.||q.y>1.)break;shade=max(shade,smoothstep(.006,.05,textureLod(depth,q,0.).r*R-p.z)*(1.-t*.5));}
+    vec3 k=mix(vec3(1),hue(s[4]),s[5]/100.);k/=mix(1.,luma(k),.5);return c*(1.-s[7]/100.)+c*k*lit*(1.-shade*s[9]/100.)*s[3]/100.*3.;`),
 });
 export const TOOL_SHADERS=Object.freeze({
   // Straight sRGB pixels in, or premultiplied linear pixels with transparency.
@@ -65,5 +75,18 @@ export const TOOL_SHADERS=Object.freeze({
   blur:`${HEAD}void main(){vec4 t=vec4(0);float w=0.,sig=s[0];int r=int(ceil(sig*3.));for(int i=-r;i<=r;i++){float k=exp(-float(i*i)/(2.*sig*sig));t+=textureLod(prev,at+step1*float(i),0.)*k;w+=k;}o=t/w;}`,
   // An even disc, like a round aperture. Bright points weigh more, so they open into clear discs.
   disc:`${HEAD}void main(){vec4 t=vec4(0);float w=0.;for(int i=0;i<96;i++){float r=sqrt((float(i)+.5)/96.),a=float(i)*2.39996323;vec4 p=textureLod(prev,at+vec2(cos(a),sin(a))*r*step1,0.);float k=1.+s[1]/100.*12.*pow(max(luma(p.rgb)-.35,0.),2.);t+=p*k;w+=k;}o=t/w;}`,
+  // Sharpens a small depth map against the picture, so its edges follow the edges you see.
+  refine:`${HEAD}void main(){vec2 size=vec2(textureSize(low0,0)),here=floor(at*size)+.5;vec3 mine=enc(straight(textureLod(prev,at,lod)));vec4 t=vec4(0);float w=0.;
+    for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){vec2 q=clamp((here+vec2(x,y))/size,.5/size,1.-.5/size),d=q*size-at*size;vec3 e=enc(straight(textureLod(prev,q,s[0])))-mine;float k=exp(-dot(d,d)*.7-dot(e,e)*60.)+1e-6;t+=textureLod(low0,q,0.)*k;w+=k;}o=t/w;}`,
+  // Lens blur that respects depth: a sharp subject never smears outwards, and a soft foreground spreads over what is behind it.
+  dof:`${HEAD}float coc(float far){float gap=abs(far-s[0]/100.)-s[1]/100.*.5;return clamp(gap/.45,0.,1.);}
+    void main(){float z=1.-textureLod(depth,at,0.).r,mine=coc(z),wb=1.,wf=0.,cover=0.;vec4 c=textureLod(prev,at,0.),b=c,f=vec4(0);float px=1./max(max(step1.x*full.x,step1.y*full.y),1.);
+    for(int i=0;i<128;i++){float r=sqrt((float(i)+.5)/128.),a=float(i)*2.39996323;vec2 q=at+vec2(cos(a),sin(a))*r*step1;vec4 p=textureLod(prev,q,0.);float far=1.-textureLod(depth,q,0.).r,its=coc(far),k=1.+s[2]/100.*12.*pow(max(luma(p.rgb)-.35,0.),2.);
+      if(far<z-.04){float hit=smoothstep(r-px,r+px,its);f+=p*k*hit;wf+=k*hit;cover+=hit/(128.*max(its*its,.01));}
+      else{float hit=smoothstep(r-px,r+px,min(its,mine));b+=p*k*hit;wb+=k*hit;}}
+    cover=clamp(cover,0.,1.);if(s[3]>.5){o=vec4(max(cover,smoothstep(0.,3.*px,mine)));return;}
+    o=mix(b/wb,wf>0.?f/wf:b/wb,cover);}`,
+  // s[0] < 0 shows the depth map in gray. Otherwise it is a mask of everything that is farther away than s[0].
+  slice:`${HEAD}void main(){float d=texture(depth,vec2(at.x,1.-at.y)).r;if(s[0]<0.){o=vec4(vec3(d),1);return;}o=vec4(smoothstep(-s[1],s[1],1.-d-s[0]));}`,
   show:`${HEAD}void main(){vec4 p=textureLod(prev,vec2(at.x,1.-at.y)*rect.zw+rect.xy,0.);o=vec4(clamp(enc(straight(p)),0.,1.)*p.a,p.a);}`,
 });
