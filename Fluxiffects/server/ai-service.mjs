@@ -1,4 +1,5 @@
 import {snapshotCloudflare,cloudflareFor} from '../../FluxCreate/server/cloudflare-connection.mjs';
+import {providerRefused} from '../../FluxCreate/server/ai-routing.mjs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {fileURLToPath, pathToFileURL} from 'node:url';
@@ -83,12 +84,13 @@ function validateAnswer(answer, request, baseFingerprint, {multiple = false} = {
 export function createAIService({planner} = {}) {
   const inFlight = new Set();
   return {
+    recorded: !planner,
     async status(connection) {
       connection=snapshotConnection(connection);const busy=inFlight.has(connectionScope(connection));
       if (planner&&connection===undefined) return {available: true, provider: 'Injected test planner', model: 'test-only', busy, testOnly: true};
       return {...await connectionStatus(connection), busy};
     },
-    async plan(body, {signal,connection} = {}) {
+    async plan(body, {signal,connection,beforeSubmit} = {}) {
       connection=snapshotConnection(connection);const cloudflare=cloudflareFor(connection),scope=connectionScope(connection);
       const request = buildAIContext(body);
       if(connection!==undefined&&(!connection.apiKey||!connection.available))fail('Connect your AI Gateway account in Settings to enable AI.',503);
@@ -106,22 +108,22 @@ export function createAIService({planner} = {}) {
           if (planner) return await planner({intent: request.intent, context: request.context, mode: request.mode, scope: request.scope, selection: request.selection, variations: request.variations, signal: controller.signal});
           const status = await connectionStatus(connection); if (!status.available) fail(status.reason, 503);
           const {planWithGateway} = await import('./ai-provider.mjs');
-          return await planWithGateway({intent: request.intent, context: request.context, variations: request.variations, model: status.model, connection:{cloudflare}, apiKey:connection===undefined?process.env.AI_GATEWAY_API_KEY:connection.apiKey, signal: controller.signal});
+          return await planWithGateway({intent: request.intent, context: request.context, variations: request.variations, model: status.model, connection:{cloudflare}, apiKey:connection===undefined?process.env.AI_GATEWAY_API_KEY:connection.apiKey, signal: controller.signal, beforeSubmit});
         };
         let answer;
         try {answer = await Promise.race([run(), abort]);}
         catch (error) {
           if (error instanceof AIEditError) throw error;
           const upstream = Number(error?.statusCode || error?.cause?.statusCode);
-          if (upstream === 402) fail('Your Flux AI Gateway account returned HTTP 402. Check gateway credits or billing before trying again.', 502);
           const detail = Number.isInteger(upstream) && upstream >= 400 && upstream <= 599 ? ` (HTTP ${upstream})` : '';
-          fail(`The AI Gateway request failed${detail}. Check the selected Claude model and the existing Flux connection.`, 502);
+          const message = upstream === 402 ? 'Your Flux AI Gateway account returned HTTP 402. Check gateway credits or billing before trying again.' : `The AI Gateway request failed${detail}. Check the selected Claude model and the existing Flux connection.`;
+          throw Object.assign(new AIEditError(message, 502), providerRefused(upstream) ? {outcome: 'rejected'} : {});
         }
         if (controller.signal.aborted) fail('AI request cancelled.', 499);
-        const routing=answer?.routing;
-        if(routing){const {routing:metadata,...proposal}=answer;answer=proposal;}
+        const {routing,usage}=answer??{},details={...(routing?{routing}:{}),...(usage?{usage}:{})};
+        if(routing||usage){const {routing:_routing,usage:_usage,...proposal}=answer;answer=proposal;}
         const baseFingerprint = fingerprintProject(request.project);
-        if (request.variations === 1) return {...validateAnswer(answer, request, baseFingerprint),...(routing?{routing}:{})};
+        if (request.variations === 1) return {...validateAnswer(answer, request, baseFingerprint),...details};
         if (!answer || typeof answer !== 'object' || Array.isArray(answer) || Object.keys(answer).some(key => key !== 'alternatives') || !Array.isArray(answer.alternatives) || answer.alternatives.length !== 3) fail('The model must return exactly three directions. No changes were applied.', 502);
         const labels = new Set();
         // Validate each choice against the same immutable source. Nothing is returned until
@@ -133,7 +135,7 @@ export function createAIService({planner} = {}) {
           return {label, ...validateAnswer(alternative, request, baseFingerprint, {multiple: true})};
         });
         const {label, ...first} = alternatives[0];
-        return {...first, alternatives,...(routing?{routing}:{})};
+        return {...first, alternatives,...details};
       } finally {
         clearTimeout(timeout); signal?.removeEventListener('abort', onAbort);
         if (abortListener) controller.signal.removeEventListener('abort', abortListener);

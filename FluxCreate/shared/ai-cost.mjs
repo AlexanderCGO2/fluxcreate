@@ -1,6 +1,8 @@
 // Prices come from the live model catalog. A missing price is not a free request,
 // so an unpriced model is counted at a fixed assumed amount that keeps limits meaningful.
 export const ASSUMED_USD=Object.freeze({text:0.1,image:0.25,video:5,audio:0.25,music:0.25});
+/** Generous token counts for attached media, because providers count pictures and sound differently. */
+export const MEDIA_TOKENS=Object.freeze({image:1600,audioSecond:40});
 const number=value=>{const n=typeof value==='string'&&value.trim()||typeof value==='number'?Number(value):NaN;return Number.isFinite(n)&&n>=0?n:undefined;};
 const defined=object=>Object.fromEntries(Object.entries(object).filter(([,value])=>value!==undefined));
 const list=value=>Array.isArray(value)?value.slice(0,100).filter(item=>item&&typeof item==='object'):[];
@@ -21,7 +23,7 @@ const round=usd=>Math.ceil(usd*1e6-1e-6)/1e6;
 /** The most a request is expected to cost at published prices. Providers can still bill differently. */
 export function estimateCost(request,model){
  const cost=model?.cost||{},prompt=typeof request.prompt==='string'?request.prompt.length:0;let usd;
- if(request.kind==='text'&&cost.input!==undefined&&cost.output!==undefined)usd=(prompt/3+50)*cost.input+(request.maxOutputTokens||2048)*cost.output;
+ if(request.kind==='text'&&cost.input!==undefined&&cost.output!==undefined)usd=(prompt/3+50+(request.mediaTokens||0))*cost.input+(request.maxOutputTokens||2048)*cost.output;
  if(request.kind==='image')usd=imagePrice(cost,request.size);
  if(request.kind==='video'&&cost.videoPerSecond!==undefined){const seconds=request.duration??(model.video?.durations?.length?Math.max(...model.video.durations):undefined);if(seconds)usd=seconds*cost.videoPerSecond;}
  if(request.kind==='audio'&&cost.speechPerCharacter!==undefined)usd=prompt*cost.speechPerCharacter;

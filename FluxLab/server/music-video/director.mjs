@@ -1,4 +1,6 @@
 import {validateVisualPlan} from '../../../FluxCreate/shared/music-visual-plan.mjs';
+import {MEDIA_TOKENS} from '../../../FluxCreate/shared/ai-cost.mjs';
+import {providerRefused} from '../../../FluxCreate/server/ai-routing.mjs';
 import {imageHeader} from '../image-header.mjs';
 import {resolveDirectorModel} from './director-model.mjs';
 
@@ -61,21 +63,24 @@ const SYSTEM=`You are the sole music-video director. Listen to the attached comp
  * tools are server-owned deterministic callbacks, never functions supplied by HTTP JSON.
  * onProgress receives bounded proposal/tool metadata for persistence, not media or keys.
  */
-export async function directMusicVideo(raw,{connection,tools={},signal,fetchImpl=globalThis.fetch,catalog,onProgress,timeoutMs=120000}={}){
+export async function directMusicVideo(raw,{connection,tools={},signal,fetchImpl=globalThis.fetch,catalog,onProgress,beforeSubmit,timeoutMs=120000}={}){
  const input=validateInput(raw),key=connection?.apiKey;if(typeof key!=='string'||!key||key.length>4096||/\s/.test(key)||connection.available===false)fail('Connect your AI Gateway account in Settings before using the director.',503);
  if(signal?.aborted)fail('Direction cancelled.',499);const controller=new AbortController();const abort=()=>controller.abort();signal?.addEventListener('abort',abort,{once:true});const timer=setTimeout(abort,Math.min(Math.max(timeoutMs,1),300000));let cancel;
  const cancelled=new Promise((_,reject)=>{cancel=()=>reject(new DirectorError(signal?.aborted?'Direction cancelled.':'Direction timed out; no automatic retry was made.',signal?.aborted?499:504));controller.signal.addEventListener('abort',cancel,{once:true});});
- const checkpoint={shots:[],treatment:'',toolResults:[],rounds:0,usage:{inputTokens:0,outputTokens:0}},seen=new Set(),callIds=new Set();
+ const checkpoint={shots:[],treatment:'',toolResults:[],rounds:0,usage:{inputTokens:0,outputTokens:0}},seen=new Set(),callIds=new Set();let answered=false;
+ const mediaTokens=Math.ceil(input.song.duration*MEDIA_TOKENS.audioSecond)+input.references.length*MEDIA_TOKENS.image;
  const run=async()=>{
-  const request=async(path,payload)=>{if(controller.signal.aborted)await cancelled;const response=await fetchImpl(`${ENDPOINT}/${path}`,{...(payload?{method:'POST',body:serialized(payload,DIRECTOR_LIMITS.historyBytes,'Director conversation')}:{method:'GET'}),headers:{'content-type':'application/json',authorization:`Bearer ${key}`},signal:controller.signal,redirect:'error'});if(!response.ok){await response.body?.cancel();fail(response.status===401||response.status===403?'AI Gateway rejected the director connection.':response.status===429?'Gemini is rate limited. No retry or fallback was made.':'Gemini rejected or could not complete this request. No retry or fallback was made.',response.status===429?429:502);}if(controller.signal.aborted){await response.body?.cancel();await cancelled;}const parsed=await boundedJSON(response,path==='models'?8*1024*1024:DIRECTOR_LIMITS.responseBytes);if(controller.signal.aborted)await cancelled;return parsed;};
+  const request=async(path,payload)=>{if(controller.signal.aborted)await cancelled;const response=await fetchImpl(`${ENDPOINT}/${path}`,{...(payload?{method:'POST',body:serialized(payload,DIRECTOR_LIMITS.historyBytes,'Director conversation')}:{method:'GET'}),headers:{'content-type':'application/json',authorization:`Bearer ${key}`},signal:controller.signal,redirect:'error'});if(!response.ok){await response.body?.cancel();const refused=new DirectorError(response.status===401||response.status===403?'AI Gateway rejected the director connection.':response.status===429?'Gemini is rate limited. No retry or fallback was made.':'Gemini rejected or could not complete this request. No retry or fallback was made.',response.status===429?429:502);if(providerRefused(response.status)){if(checkpoint.rounds)answered=true;else refused.outcome='rejected';}throw refused;}if(controller.signal.aborted){await response.body?.cancel();await cancelled;}const parsed=await boundedJSON(response,path==='models'?8*1024*1024:DIRECTOR_LIMITS.responseBytes);if(controller.signal.aborted)await cancelled;return parsed;};
   const modelCatalog=catalog??await request('models');let profile;
   try{profile=resolveDirectorModel(modelCatalog,input.director??{});}catch(error){if([422,503].includes(error.status))throw new DirectorError(error.message,error.status,'DIRECTOR_MODEL_UNAVAILABLE');throw error;}checkpoint.director=profile;
   const toolList=Object.entries(definitions).filter(([name])=>typeof tools[name]==='function').map(([name,{description,properties,required}])=>({type:'function',function:{name,description,parameters:{type:'object',properties,required,additionalProperties:false}}}));
   const messages=[{role:'system',content:SYSTEM},{role:'user',content:userContent(input)}];
   for(let round=0;round<DIRECTOR_LIMITS.rounds;round++){
+   const history=messages.map((message,i)=>i===1?message.content.filter(part=>part.type==='text').map(part=>part.text).join(''):JSON.stringify(message)).join('');
+   await beforeSubmit?.({model:profile.model,prompt:history,maxOutputTokens:DIRECTOR_LIMITS.outputTokens,mediaTokens,usage:{...checkpoint.usage}});if(controller.signal.aborted)await cancelled;answered=false;
    const result=await request('chat/completions',{model:profile.model,messages,max_tokens:DIRECTOR_LIMITS.outputTokens,stream:false,...(toolList.length?{tools:toolList,tool_choice:'auto'}:{})});checkpoint.rounds=round+1;
    const choice=result.choices?.[0],message=choice?.message;if(!choice||!object(message))fail('Gemini returned no usable direction.',502);if(choice.finish_reason==='length')fail('Gemini output was truncated; no partial plan was applied.',502);if(result.model&&result.model!==profile.model&&result.model!==profile.model.slice(7))fail('The provider returned a different model; the pinned direction was rejected.',502);
-   for(const [field,key]of [['inputTokens','prompt_tokens'],['outputTokens','completion_tokens']])if(integer(result.usage?.[key]))checkpoint.usage[field]+=result.usage[key];
+   for(const [field,key]of [['inputTokens','prompt_tokens'],['outputTokens','completion_tokens']])if(integer(result.usage?.[key]))checkpoint.usage[field]+=result.usage[key];answered=integer(result.usage?.prompt_tokens)&&integer(result.usage?.completion_tokens);
    if(message.tool_calls?.length){if(choice.finish_reason!=='tool_calls'||!Array.isArray(message.tool_calls))fail('Gemini returned an invalid tool response.',502);if(checkpoint.toolResults.length+message.tool_calls.length>DIRECTOR_LIMITS.tools)break;
     const calls=message.tool_calls.map(call=>{if(!ident(call.id)||callIds.has(call.id)||call.type!=='function'||typeof tools[call.function?.name]!=='function'||typeof call.function?.arguments!=='string'||call.function.arguments.length>65536)fail('Gemini returned an unknown or repeated tool call.',502);callIds.add(call.id);return {id:call.id,name:call.function.name,args:checkTool(call.function.name,safeJSON(call.function.arguments,'Tool arguments'),input)};});
     messages.push({...message,role:'assistant'});
@@ -87,5 +92,7 @@ export async function directMusicVideo(raw,{connection,tools={},signal,fetchImpl
   }
   const error=new DirectorError('The director reached its bounded pass limit. Completed proposals and tool results were preserved; nothing was applied.',409,'DIRECTOR_LIMIT');error.checkpoint=structuredClone(checkpoint);throw error;
  };
- try{return await Promise.race([run(),cancelled]);}catch(error){if(error instanceof DirectorError)throw error;if(controller.signal.aborted)throw new DirectorError(signal?.aborted?'Direction cancelled.':'Direction timed out; no retry was made.',signal?.aborted?499:504);throw new DirectorError('The director connection or deterministic tool failed. No automatic retry or fallback was made.',502);}finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);controller.signal.removeEventListener('abort',cancel);controller.abort();}
+ try{return await Promise.race([run(),cancelled]);}catch(error){const failure=error instanceof DirectorError?error:controller.signal.aborted?new DirectorError(signal?.aborted?'Direction cancelled.':'Direction timed out; no retry was made.',signal?.aborted?499:504):new DirectorError('The director connection or deterministic tool failed. No automatic retry or fallback was made.',502);
+  // Known only when every request that was sent has answered.
+  if(answered)failure.usage={...checkpoint.usage};throw failure;}finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);controller.signal.removeEventListener('abort',cancel);controller.abort();}
 }
