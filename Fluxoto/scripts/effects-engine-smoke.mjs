@@ -38,6 +38,16 @@ try{
   const sharp=(d,x0,x1,y0,y1)=>{let t=0;for(let y=y0;y<y1;y++)for(let q=x0;q<x1;q++)t+=Math.abs(d[(y*1200+q)*4+1]-d[(y*1200+q+1)*4+1]);return t;},plainB=pixels(render(touch,1200,800)),farB=pixels(render(one(fx.newEffect('depth-blur',{settings:{highlights:0,focus:0,range:10,radius:60}})),1200,800)),nearB=pixels(render(one(fx.newEffect('depth-blur',{settings:{focus:100,range:10,radius:60}})),1200,800));
   const bottom=d=>sharp(d,100,1100,720,795)/sharp(plainB,100,1100,720,795);out.focus={near:nearB?+bottom(nearB).toFixed(2):0,far:+bottom(farB).toFixed(2)};
   if(shot){const names=fx.EFFECT_NAMES,sheet=make(4*600,4*430),s=sheet.getContext('2d');s.fillStyle='#fff';s.fillRect(0,0,2400,1720);s.fillStyle='#111';s.font='22px sans-serif';[['original',touch],...names.map(n=>[n,one(effect(n))]),['ten together',all],['haze removed',one(fx.newEffect('haze',{settings:{amount:-60}}))]].forEach(([n,st],i)=>{const q=i%4*600,y=Math.floor(i/4)*430;s.drawImage(render(st,600,400),q,y+30);s.fillText(n,q+6,y+22);});out.sheet=sheet.toDataURL('image/jpeg',.9);}
+  // Moving pictures are loaded another way than still ones. Every value and every transparency must come out the same.
+  const ramp=new ImageData(256,64);for(let y=0;y<64;y++)for(let q=0;q<256;q++)ramp.data.set([q,255-q,(q*7+y*4)%256,y<32?255:y*4],(y*256+q)*4);
+  const ways=async(image,opaque)=>{engine.setSource('w',image,{width:256,height:64,opaque});const c=make(256,64);engine.paint(c.getContext('2d',{willReadFrequently:true}),{source:'w',stack:touch,width:256,height:64,depth:null});return pixels(c);};
+  const board=make(256,64);board.getContext('2d',{willReadFrequently:true}).putImageData(ramp,0,0);const stored=board.getContext('2d').getImageData(0,0,256,64),solid=new ImageData(256,64);solid.data.set(ramp.data);for(let i=3;i<solid.data.length;i+=4)solid.data[i]=255;
+  const most=(a,b)=>a.reduce((m,v,i)=>Math.max(m,Math.abs(v-b[i])),0),flat=make(256,64);flat.getContext('2d').putImageData(solid,0,0);const still=await ways(solid,true),softStill=await ways(stored);
+  const bitmap=await createImageBitmap(solid),frame=new VideoFrame(flat,{timestamp:0});
+  out.moving={canvas:most(await ways(flat,true),still),bitmap:most(await ways(bitmap,true),still),frame:most(await ways(frame,true),still),exact:most(still,solid.data),soft:most(await ways(board),softStill),seesThrough:softStill[3+63*256*4]};frame.close();
+  // A real playing video, with a color that is known.
+  const film=make(320,180),f=film.getContext('2d');f.fillStyle='#c04020';f.fillRect(0,0,320,180);const video=Object.assign(document.createElement('video'),{muted:true,srcObject:film.captureStream(30)});await video.play();const beat=setInterval(()=>f.fillRect(0,0,320,180),30);await new Promise(done=>video.requestVideoFrameCallback(done));
+  const direct=make(320,180);direct.getContext('2d').drawImage(video,0,0);engine.setSource('v',video,{width:320,height:180,opaque:true});const shown=make(320,180);engine.paint(shown.getContext('2d'),{source:'v',stack:touch,width:320,height:180,depth:null});clearInterval(beat);out.moving.video=most(pixels(shown),pixels(direct));out.moving.videoColor=at(pixels(shown),160,90,320);
   engine.dispose();return out;
  },process.env.FLUX_SHEET||'');
  assert.ok(!result.unsupported,result.unsupported);if(result.sheet){await fs.writeFile(process.env.FLUX_SHEET,Buffer.from(result.sheet.split(',')[1],'base64'));delete result.sheet;}
@@ -47,5 +57,6 @@ try{
  const {mask}=result;assert.ok(mask.left[0]>mask.plainLeft[0]+10);assert.deepEqual(mask.right,mask.plainRight);assert.deepEqual(mask.flippedLeft,mask.plainLeft);
  assert.equal(result.alpha.corner[3],0);assert.equal(result.alpha.centre[3],255);assert.equal(result.alpha.darkEdgePixels,0);
  assert.ok(result.light.left&&result.light.right,'light follows its place');console.log(result.focus);assert.ok(Math.max(result.focus.near,result.focus.far)>.9&&Math.min(result.focus.near,result.focus.far)<.6,'only the chosen distance stays sharp');
+ const {moving}=result;for(const way of ['canvas','bitmap','frame','soft'])assert.equal(moving[way],0,`a ${way} loads exactly like a still picture`);assert.ok(moving.exact<=1);assert.ok(moving.seesThrough<255,'transparency is kept');assert.ok(moving.video<=2&&moving.videoColor[0]>180,'a playing video keeps its colors');
  console.log('PASS');
 }finally{await browser.close();server.close();}

@@ -69,6 +69,8 @@ export const EFFECT_SHADERS=Object.freeze({
     vec3 k=mix(vec3(1),hue(s[4]),s[5]/100.);k/=mix(1.,luma(k),.5);return c*(1.-s[7]/100.)+c*k*lit*(1.-shade*s[9]/100.)*s[3]/100.*3.;`),
 });
 export const TOOL_SHADERS=Object.freeze({
+  // Turns plain stored bytes into linear light; an sRGB target stores the very same bytes again.
+  decode:`${HEAD}void main(){vec4 p=texelFetch(prev,ivec2(gl_FragCoord.xy),0);o=vec4(dec(p.rgb),p.a);}`,
   // Straight sRGB pixels in, or premultiplied linear pixels with transparency.
   source:`${HEAD}void main(){vec4 p=textureLod(prev,rect.xy+at*rect.zw,lod);o=opacity>.5?vec4(p.rgb*p.a,p.a):p;}`,
   bright:`${HEAD}void main(){vec4 p=textureLod(prev,at,0.);vec3 c=straight(p);float t=s[2]/100.,l=max(luma(enc(c)),max(enc(c).r,max(enc(c).g,enc(c).b))*.8);o=vec4(min(c,vec3(16))*smoothstep(t*.9,t*.9+.35,l)*p.a,p.a);}`,
