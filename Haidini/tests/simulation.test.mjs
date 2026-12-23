@@ -41,3 +41,10 @@ test('simulation graph templates, edits and render amplification are validated',
   const q=createProject(randomUUID(),'water');for(let i=0;i<3;i++){q.graph.nodes.push(makeNode('t'+i,'transform'));q.graph.edges.push(edge('water','t'+i,'scene'),edge('t'+i,'output','scene'));}assert.throws(()=>validateGraph(q.graph),/rendering budget/);
   const r=createProject(randomUUID(),'water');r.graph.nodes.push(makeNode('motion','motion'));r.graph.edges.push(edge('water','motion','particles'));assert.throws(()=>validateGraph(r.graph),/incompatible/);
 });
+test('water scenes saved before the basin setting show the basin, and the setting survives saving',async()=>{
+  const {createProject,parseProject,applyPatch}=await import('../src/engine/project.ts');
+  const project=createProject(crypto.randomUUID(),'water'),old=JSON.parse(JSON.stringify(project));delete old.graph.nodes.find(n=>n.type==='water').params.showBasin;
+  assert.equal(parseProject(old).graph.nodes.find(n=>n.type==='water').params.showBasin,true);
+  const hidden=applyPatch(project,{baseRevision:project.revision,summary:'Hide basin',commands:[{op:'set',nodeId:'water',param:'showBasin',value:false}]});
+  assert.equal(parseProject(JSON.parse(JSON.stringify(hidden))).graph.nodes.find(n=>n.type==='water').params.showBasin,false);
+});

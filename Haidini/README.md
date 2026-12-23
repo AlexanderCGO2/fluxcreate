@@ -63,7 +63,7 @@ The catalog contains 25 operator types: Geometry primitive, Surface material, Sc
 
 ## Water and clouds
 
-**Water simulation** uses a fixed-step position-based fluid solver: neighboring particles enforce density constraints, gravity accelerates the fluid, viscosity damps relative velocity, and a basin plus adjustable sphere exclude particles. Choose a dam break or falling drop, adjust the initial push and inspect the particles or the reconstructed reflective surface. This is a small CPU fluid preview, not a production FLIP/ocean solver; connected Shape nodes can also supply sphere or axis-aligned box colliders. Arbitrary scene meshes do not act as colliders.
+**Water simulation** uses a fixed-step position-based fluid solver: neighboring particles enforce density constraints, gravity accelerates the fluid, viscosity damps relative velocity, and a basin plus adjustable sphere exclude particles. Choose a dam break or falling drop, adjust the initial push and inspect the particles or the reconstructed reflective surface. This is a small CPU fluid preview, not a production FLIP/ocean solver; connected Shape nodes can also supply sphere or axis-aligned box colliders. Turn off **Show basin** to hide the basin and keep its collisions, for example to place water in a photo. Set **Obstacle radius** to 0 to remove the sphere and its collisions. Arbitrary scene meshes do not act as colliders.
 
 **Cloud simulation** moves buoyant parcels through a turbulent wind field and splats their density into a 3D texture. A ray-marched material adds density detail and approximate light absorption. Wind, buoyancy, turbulence, parcel radius and density are editable. This is an artistic volume model: it has no pressure projection, condensation or weather thermodynamics. Parcels recycle at the domain boundaries. Intersections between multiple transparent volumes are approximate.
 
@@ -74,6 +74,8 @@ The solvers run at 60 fixed steps per second in background workers, with half-se
 Open **Picture** in the toolbar to build effects into a photo or a clip. The canvas and exports take its framing. A **Subject mask** hides effects behind the person or object you choose; a **Depth map** hides them behind anything nearer to the camera. Set the distances in metres from the camera. Under **Export → Background**, choose **Transparent** to save only the effects as PNG, PNG frames or WebM with alpha.
 
 Formats, limits and how the layers are combined are in [Picture scenes and transparent output](docs/PICTURE-SCENES.md).
+
+Other apps can draw FluxEffects scenes themselves: see [Drawing FluxEffects scenes in other apps](docs/EMBEDDING.md).
 
 ## Saving and exporting
 
@@ -125,6 +127,7 @@ node scripts/opacity-smoke.mjs --staging
 node scripts/particle-controls-smoke.mjs --staging
 node scripts/studio-smoke.mjs --staging
 node scripts/picture-smoke.mjs --staging
+node scripts/embed-smoke.mjs --staging
 node scripts/graph-smoke.mjs
 node scripts/graph-editor-smoke.mjs --staging
 node scripts/libraries-smoke.mjs --staging
