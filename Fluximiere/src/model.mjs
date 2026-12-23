@@ -1,13 +1,14 @@
 import {hasMedia,validateMediaBlob,MEDIA_TOTAL_BYTES} from './local-media.mjs';
 import {createBlankProject, createLayer, getComp, parseProject, uid} from '../../Fluxiffects/src/core.mjs';
 
-import {tidyFrameRate,timecode,snapClip} from './frame-time.mjs';
+import {tidyFrameRate,timecode,snapClip,isTimed} from './frame-time.mjs';
 import {trimEffects,normalizeClipEffects,describeClipEffects} from './effects.mjs';
 import {normalizeOutlines} from './areas.mjs';
+import {normalizeClipScene,describeScene} from './simulations.mjs';
 
 export {uid,tidyFrameRate,timecode};
 const clone = value => structuredClone(value);
-const TYPES = ['video','image','audio','title','card','shape','adjustment'];
+const TYPES = ['video','image','audio','title','card','shape','adjustment','scene'];
 const validTrack = value => typeof value==='string'&&/^[VA](?:[1-9]|1[0-6])$/.test(value);
 export const trackOrder = track => track.startsWith('A')?100+Number(track.slice(1)):-Number(track.slice(1));
 export function getTracks(project){return [...new Set(['V2','V1','A1',...(project.tracks??[]),...project.clips.map(c=>c.track)])].sort((a,b)=>trackOrder(a)-trackOrder(b));}
@@ -18,7 +19,7 @@ const color = (v,fallback) => {v??=fallback;if(!COLOR.test(v))throw new Error('U
 const bool = (v,fallback=false) => {v??=fallback;if(typeof v!=='boolean')throw new Error('Expected a true or false value.');return v;};
 const id = value => {value=str(value,uid(),200);if(!value||['__proto__','constructor','prototype'].includes(value))throw new Error('Invalid identifier.');return value;};
 export function makeClip(type='card', overrides={}) {
-  return {id:uid(),type,name:type==='title'?'A new perspective':type==='card'?'Color story':type==='adjustment'?'Adjustment':'Untitled clip',track:type==='audio'?'A1':type==='title'?'V2':'V1',start:0,duration:4,sourceIn:0,playbackRate:1,volume:1,fadeIn:0,fadeOut:0,opacity:1,x:960,y:540,width:1920,height:1080,rotation:0,color:type==='title'?'#ffffff':'#8d7aeb',secondary:'#eecbd6',text:type==='title'?'A new perspective':'',fontSize:112,align:'center',assetId:null,locked:false,muted:false,...overrides};
+  return {id:uid(),type,name:type==='title'?'A new perspective':type==='card'?'Color story':type==='adjustment'?'Adjustment':type==='scene'?'Simulation':'Untitled clip',track:type==='audio'?'A1':type==='title'?'V2':'V1',start:0,duration:4,sourceIn:0,playbackRate:1,volume:1,fadeIn:0,fadeOut:0,opacity:1,x:960,y:540,width:1920,height:1080,rotation:0,color:type==='title'?'#ffffff':'#8d7aeb',secondary:'#eecbd6',text:type==='title'?'A new perspective':'',fontSize:112,align:'center',assetId:null,locked:false,muted:false,...overrides};
 }
 export function createProject() {
   return {format:'fluximiere',version:1,id:uid(),name:'A change of pace',width:1920,height:1080,fps:30,duration:16,background:'#101019',assets:[],clips:[
@@ -31,7 +32,7 @@ export function createProject() {
   ]};
 }
 export function validateProject(raw) {
-  if(!raw||typeof raw!=='object'||Array.isArray(raw)||raw.format!=='fluximiere'||![1,2,3,4].includes(raw.version))throw new Error('Choose a FluxVideo project.');
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)||raw.format!=='fluximiere'||![1,2,3,4,5].includes(raw.version))throw new Error('Choose a FluxVideo project.');
   const p={format:'fluximiere',version:raw.version,id:id(raw.id),name:str(raw.name,'Untitled sequence'),width:num(raw.width,1920,16,8192,'Width'),height:num(raw.height,1080,16,8192,'Height'),fps:num(raw.fps,30,1,120,'Frame rate'),duration:num(raw.duration,16,0.1,86400,'Duration'),background:color(raw.background,'#101019'),assets:[],clips:[]};
   if(!Array.isArray(raw.assets)||raw.assets.length>500||!Array.isArray(raw.clips)||raw.clips.length>2000)throw new Error('This project has too many assets or clips.');
   const seen=new Set();
@@ -45,11 +46,11 @@ export function validateProject(raw) {
     for(const [key,range]of Object.entries(ranges))out[key]=num(c[key],b[key],...range,key);
     if((out.type==='audio')!==out.track.startsWith('A'))throw new Error('Audio belongs on an audio track; visual clips belong on a video track.');
     if(out.fadeIn>out.duration||out.fadeOut>out.duration)throw new Error('A fade cannot be longer than its clip.');
-    if(clips.has(out.id))throw new Error('Duplicate clip identifier.');clips.add(out.id);return Object.assign(out,normalizeClipEffects(c,c.type));
+    if(clips.has(out.id))throw new Error('Duplicate clip identifier.');clips.add(out.id);return Object.assign(out,normalizeClipEffects(c,c.type),normalizeClipScene(c,c.type));
   });
   const outlines=normalizeOutlines(raw.outlines,p.clips,p.assets);if(outlines.length)p.outlines=outlines;
-  // Earlier releases would drop effects or their areas without a word. A higher version makes them refuse the file instead.
-  p.version=p.clips.some(c=>c.fx?.effects.some(e=>e.area))?4:p.clips.some(c=>c.fx||c.type==='adjustment')?3:Math.min(raw.version,2);
+  // Earlier releases would drop effects, areas or simulations without a word. A higher version makes them refuse the file instead.
+  p.version=p.clips.some(c=>c.type==='scene')?5:p.clips.some(c=>c.fx?.effects.some(e=>e.area))?4:p.clips.some(c=>c.fx||c.type==='adjustment')?3:Math.min(raw.version,2);
   if(raw.tracks!==undefined){if(!Array.isArray(raw.tracks)||raw.tracks.length>32||raw.tracks.some(t=>!validTrack(t)))throw new Error('Invalid sequence tracks.');p.tracks=[...new Set(raw.tracks)];}
   validateLinks(p);
   if(raw.brief!==undefined)p.brief=str(raw.brief,'',6000);
@@ -196,7 +197,7 @@ export function planRippleEdit(project,{clipId,operation='delete',scope='track',
     const left=Math.max(0,from-c.start),right=Math.max(0,end-to),minimum=Math.max(.01,1/p.fps);
     if(left>epsilon&&left<minimum-epsilon||right>epsilon&&right<minimum-epsilon)throw Error(`This edit leaves less than one frame of “${c.name}”. Move the cut to its edge.`);
     if(left>epsilon)result.push({...c,duration:left,fadeOut:0});
-    if(right>epsilon)result.push({...trimEffects(c,to-c.start),id:left>epsilon?uid():c.id,name:left>epsilon?`${c.name} · B`:c.name,start:from,duration:right,sourceIn:['video','audio'].includes(c.type)?c.sourceIn+(to-c.start)*c.playbackRate:c.sourceIn,fadeIn:0});
+    if(right>epsilon)result.push({...trimEffects(c,to-c.start),id:left>epsilon?uid():c.id,name:left>epsilon?`${c.name} · B`:c.name,start:from,duration:right,sourceIn:isTimed(c)?c.sourceIn+(to-c.start)*c.playbackRate:c.sourceIn,fadeIn:0});
     changes.push({id:c.id,name:c.name,track:c.track,action:left>epsilon&&right>epsilon?'Split and close gap':left>epsilon||right>epsilon?'Trim':'Remove'});
   }
   p.clips=result;
@@ -321,12 +322,12 @@ export function planSlideEdit(project,{clipId,startTime,deltaFrames,leftDuration
   return {...bounds,project:validateProject(p),startTime:start,delta};
 }
 
-export const EFFECTS_STAY='Effects and adjustment clips are not included. Keep the native FluxVideo project, or export a movie to preserve their appearance.';
+export const EFFECTS_STAY='Effects, adjustment clips and simulations are not included. Keep the native FluxVideo project, or export a movie to preserve their appearance.';
 export function toMotion(project) {
   const p=validateProject(project);if(p.assets.some(a=>a.blob))throw Error('Binary media needs a FluxVideo project export. Flux Exchange text export cannot carry these originals yet.');const motion=createBlankProject({name:p.name,width:p.width,height:p.height,fps:p.fps,duration:p.duration,background:p.background});
   motion.id=p.id;motion.assets=p.assets.map(a=>({...a}));if(p.brief)motion.brief=p.brief;
   if(p.version>=3)motion.warnings=[EFFECTS_STAY];
-  getComp(motion).layers=p.clips.filter(c=>c.type!=='adjustment').reverse().sort((a,b)=>trackOrder(a.track)-trackOrder(b.track)).map(c=>{
+  getComp(motion).layers=p.clips.filter(c=>c.type!=='adjustment'&&c.type!=='scene').reverse().sort((a,b)=>trackOrder(a.track)-trackOrder(b.track)).map(c=>{
     const layer=createLayer(c.type==='title'?'text':c.type==='card'||c.type==='shape'?'rectangle':c.type,{id:c.id,name:c.name,start:c.start,end:c.start+c.duration,x:c.x,y:c.y,width:c.width,height:c.height,anchorX:c.width/2,anchorY:c.height/2,text:c.text,fontSize:c.fontSize,textAlign:c.align,fill:c.color,cornerRadius:0,rotation:c.rotation,locked:c.locked,opacity:c.opacity,assetId:c.assetId,sourceIn:c.sourceIn,playbackRate:c.playbackRate,volume:c.volume,muted:c.muted,fadeIn:c.fadeIn,fadeOut:c.fadeOut});
     if(c.type==='card')layer.gradient={from:c.color,to:c.secondary,angle:125};
     if(c.fadeIn||c.fadeOut){const keys=[];if(c.fadeIn)keys.push({id:uid(),time:c.start,value:0,easing:'linear'},{id:uid(),time:c.start+c.fadeIn,value:c.opacity,easing:'linear'});if(c.fadeOut)keys.push({id:uid(),time:c.start+c.duration-c.fadeOut,value:c.opacity,easing:'linear'},{id:uid(),time:c.start+c.duration,value:0,easing:'linear'});layer.keyframes.opacity=keys.sort((a,b)=>a.time-b.time);}
@@ -351,8 +352,8 @@ export function fromMotion(input) {
   return {project:validateProject(p),warnings:[...new Set(warnings)]};
 }
 export function exportEDL(project){
-  const p=validateProject(project),clips=p.clips.filter(c=>c.track==='V1'&&c.type!=='adjustment').sort((a,b)=>a.start-b.start),warnings=[];
-  if(p.version>=3)warnings.push('EDL has no effects or adjustment clips. Keep the native FluxVideo project.');
+  const p=validateProject(project),clips=p.clips.filter(c=>c.track==='V1'&&c.type!=='adjustment'&&c.type!=='scene').sort((a,b)=>a.start-b.start),warnings=[];
+  if(p.version>=3)warnings.push('EDL has no effects, adjustment clips or simulations. Keep the native FluxVideo project.');
   if(p.clips.some(c=>c.linkId))warnings.push('Picture/sound links are not retained in EDL. Keep the native FluxVideo project.');
   if(p.fps!==Math.round(p.fps))throw new Error('EDL export currently requires an integer frame rate.');
   if(clips.some((c,i)=>i&&c.start<clips[i-1].start+clips[i-1].duration-1/p.fps))throw new Error('EDL requires non-overlapping cuts on V1.');
@@ -401,6 +402,6 @@ export function applyAICommands(project,commands,{selection=[],scope='compositio
 }
 export function getAIContext(project,{selection=[],scope='composition'}={}){
   const p=validateProject(project),clips=scope==='selection'?p.clips.filter(c=>selection.includes(c.id)):p.clips;
-  return {name:p.name,width:p.width,height:p.height,fps:p.fps,duration:p.duration,background:p.background,clips:clips.map(({fx,fxOffset,...c})=>({...c,...(fx?{effects:describeClipEffects({fx})}:{})})),assets:p.assets.filter(a=>clips.some(c=>c.assetId===a.id)).map(({id,type,width,height,duration,missing})=>({id,type,width,height,duration,missing}))};
+  return {name:p.name,width:p.width,height:p.height,fps:p.fps,duration:p.duration,background:p.background,clips:clips.map(({fx,fxOffset,scene,...c})=>({...c,...(scene?{scene:describeScene(scene)}:{}),...(fx?{effects:describeClipEffects({fx})}:{})})),assets:p.assets.filter(a=>clips.some(c=>c.assetId===a.id)).map(({id,type,width,height,duration,missing})=>({id,type,width,height,duration,missing}))};
 }
-export const AI_SPEC={description:'FluxVideo is a video timeline. Return commands for editable cuts and titles. Times are seconds. V1 contains visual footage; V2 contains titles; A1 contains audio. Do not create media URLs or pretend to generate video.',commands:[{type:'updateClip',clipId:'existing id',properties:{start:2,duration:4,fadeIn:0.4,fadeOut:0.5}},{type:'addTitle',properties:{text:'A new beginning',name:'Opening',start:0,duration:4,fontSize:110,color:'#ffffff',x:960,y:540}},{type:'splitClip',clipId:'existing id',time:3},{type:'deleteClip',clipId:'existing id'},{type:'duplicateClip',clipId:'existing id',start:6},{type:'updateSequence',properties:{name:'New name',duration:20,background:'#101019'}}],rules:'Linked clips carry linkId. They require explicit unlinking in the editor before timing, source, speed, split, duplicate or deletion changes. Do not unmute a linked video: its audio member owns sound. Use only supported property names. Preserve locked clips. An adjustment clip changes the look of every picture track below it. Clip effects are listed for reading only and cannot be changed. Selection scope must not add titles or update the sequence. Numeric ranges: start 0..86400, duration .01..86400, speed .1..16, opacity and volume 0..1, fontSize 1..2000. Fades cannot exceed duration. Colors must be #RRGGBB. Make at most 40 commands.'};
+export const AI_SPEC={description:'FluxVideo is a video timeline. Return commands for editable cuts and titles. Times are seconds. V1 contains visual footage; V2 contains titles; A1 contains audio. Do not create media URLs or pretend to generate video.',commands:[{type:'updateClip',clipId:'existing id',properties:{start:2,duration:4,fadeIn:0.4,fadeOut:0.5}},{type:'addTitle',properties:{text:'A new beginning',name:'Opening',start:0,duration:4,fontSize:110,color:'#ffffff',x:960,y:540}},{type:'splitClip',clipId:'existing id',time:3},{type:'deleteClip',clipId:'existing id'},{type:'duplicateClip',clipId:'existing id',start:6},{type:'updateSequence',properties:{name:'New name',duration:20,background:'#101019'}}],rules:'Linked clips carry linkId. They require explicit unlinking in the editor before timing, source, speed, split, duplicate or deletion changes. Do not unmute a linked video: its audio member owns sound. Use only supported property names. Preserve locked clips. An adjustment clip changes the look of every picture track below it. A scene clip is a simulation such as smoke; its sourceIn says how long it has been running. Simulations and clip effects are listed for reading only and cannot be changed. Selection scope must not add titles or update the sequence. Numeric ranges: start 0..86400, duration .01..86400, speed .1..16, opacity and volume 0..1, fontSize 1..2000. Fades cannot exceed duration. Colors must be #RRGGBB. Make at most 40 commands.'};

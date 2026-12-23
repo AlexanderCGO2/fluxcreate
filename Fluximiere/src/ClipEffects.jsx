@@ -16,7 +16,7 @@ const blendName=b=>b[0].toUpperCase()+b.slice(1).replace('-',' ');
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 
 /** One number, with its keyframes. `keys` is null where nothing can be animated. */
-function Dial({name,spec,value,disabled:locked,onEdit,onSettle,keys}){
+export function Dial({name,spec,value,disabled:locked,onEdit,onSettle,keys}){
   const disabled=locked||!!(keys?.animated&&keys.outside);
   const [text,setText]=useState(null),digits=spec.step<.1?2:spec.step<1?1:0,shown=text??String(Number(value.toFixed(digits))),what=`${name} ${spec.label.toLowerCase()}`;
   // Between two keyframes a slider cannot sit on its steps, so an animated one moves freely.

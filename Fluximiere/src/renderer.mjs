@@ -2,6 +2,7 @@ import {hasMedia,mediaSource,openMediaURL} from './local-media.mjs';
 import {AudioStore,renderAudioMix} from './audio.mjs';
 import {heldTime,clipShows,clipSourceTime,sourceReadTime,followClock} from './frame-time.mjs';
 import {showsEffects} from './effects.mjs';
+import {SceneStage,sceneSize} from './scene-stage.mjs';
 import {EffectStage,changesNothing,LONGEST} from './effect-renderer.mjs';
 // The last paused position requested from each element. Browsers may report a rounded currentTime, so comparing against it alone could seek forever.
 const requested=new WeakMap();
@@ -10,7 +11,7 @@ const PREPARE=1.5,LEAD=.3,MAX_PREPARED=6;
 const COPY='~copy';
 const setRate=(media,rate)=>{if(Math.abs(media.playbackRate-rate)>.001)media.playbackRate=rate;};
 export class MediaPool {
-  constructor(onChange=()=>{}){this.items=new Map();this.onChange=onChange;this.effects=new EffectStage();this.copies=new Map();this.effectProblem='';}
+  constructor(onChange=()=>{}){this.items=new Map();this.onChange=onChange;this.effects=new EffectStage();this.scenes=new SceneStage(()=>this.onChange());this.copies=new Map();this.effectProblem='';}
   get(asset,clipId){
     if(!hasMedia(asset))return null;const key=asset.type==='image'?asset.id:clipId;
     let item=this.items.get(key);if(item?.source===mediaSource(asset))return item.element;
@@ -24,8 +25,8 @@ export class MediaPool {
   pause(){for(const {element}of this.items.values())element.pause?.();}
   /** The smaller copy of a clip's footage, when there is one. Only monitors are given copies; exports always read the original. */
   getCopy(asset,clipId){const blob=asset?.type==='video'?this.copies.get(asset.id):null;return blob?this.get({type:'video',blob},clipId+COPY):null;}
-  pruneActive(project,time,upcoming=[]){const showing=project.clips.filter(c=>c.type!=='audio'&&clipShows(c,time,project.fps)),active=new Set([...showing,...upcoming].flatMap(c=>c.type==='image'?[c.assetId]:this.copies.has(c.assetId)?[c.id,c.id+COPY]:[c.id]));this.effects.keep(new Set(showing.filter(c=>c.fx).map(c=>c.id)));for(const [key,{element,release}]of this.items)if(!active.has(key)){element.pause?.();element.onload=null;element.onloadeddata=null;element.onseeked=null;element.onerror=null;element.removeAttribute('src');element.load?.();release();this.items.delete(key);}}
-  dispose(){for(const {element,release}of this.items.values()){element.pause?.();element.onload=null;element.onloadeddata=null;element.onseeked=null;element.removeAttribute('src');element.load?.();release();}this.items.clear();this.effects.dispose();}
+  pruneActive(project,time,upcoming=[]){const showing=project.clips.filter(c=>c.type!=='audio'&&clipShows(c,time,project.fps)),active=new Set([...showing,...upcoming].flatMap(c=>c.type==='image'?[c.assetId]:this.copies.has(c.assetId)?[c.id,c.id+COPY]:[c.id]));this.effects.keep(new Set(showing.filter(c=>c.fx).map(c=>c.id)));this.scenes.keep(new Set([...showing,...upcoming].filter(c=>c.type==='scene').map(c=>c.id)));for(const [key,{element,release}]of this.items)if(!active.has(key)){element.pause?.();element.onload=null;element.onloadeddata=null;element.onseeked=null;element.onerror=null;element.removeAttribute('src');element.load?.();release();this.items.delete(key);}}
+  dispose(){for(const {element,release}of this.items.values()){element.pause?.();element.onload=null;element.onloadeddata=null;element.onseeked=null;element.removeAttribute('src');element.load?.();release();}this.items.clear();this.effects.dispose();this.scenes.dispose();}
 }
 export function activeOpacity(clip,time){let amount=clip.opacity,elapsed=time-clip.start,remaining=clip.duration-elapsed;if(clip.fadeIn)amount*=Math.min(1,elapsed/clip.fadeIn);if(clip.fadeOut)amount*=Math.min(1,remaining/clip.fadeOut);return Math.max(0,amount);}
 // These elements are never on the page, so Chrome may refresh their picture only a few times a second.
@@ -81,7 +82,7 @@ export function graphicSize(clip){
 /** detail below 1 draws effects at a smaller size, for playback. strict makes a problem with effects an error instead of showing the plain picture; exports need that. */
 export function drawFrame(ctx,project,time,pool,{playing=false,speed=1,silent=false,videoFrames,detail=1,copies=false,strict=false}={}){
   const clock=time,fps=project.fps;time=heldTime(time,fps);
-  const upcoming=playing&&pool?project.clips.filter(c=>['video','image'].includes(c.type)&&!clipShows(c,time,fps)&&c.start>time&&c.start-time<PREPARE*speed).sort((a,b)=>a.start-b.start).slice(0,MAX_PREPARED):[];
+  const upcoming=playing&&pool?project.clips.filter(c=>['video','image','scene'].includes(c.type)&&!clipShows(c,time,fps)&&c.start>time&&c.start-time<PREPARE*speed).sort((a,b)=>a.start-b.start).slice(0,MAX_PREPARED):[];
   pool?.pruneActive(project,time,upcoming);
   const {width:w,height:h}=project,sx=ctx.canvas.width/w,sy=ctx.canvas.height/h;ctx.save();ctx.setTransform(sx,0,0,sy,0,0);ctx.globalAlpha=1;ctx.fillStyle=project.background;ctx.fillRect(0,0,w,h);
   let problem='';const stage=pool?.effects;
@@ -98,6 +99,16 @@ export function drawFrame(ctx,project,time,pool,{playing=false,speed=1,silent=fa
       // The finished picture so far goes through the effects and is laid over itself. Strength and fades mix the two.
       if(opacity>0&&showsEffects(clip)&&!changesNothing(clip,time,fps)){ctx.save();ctx.globalAlpha=opacity;const canvas=ctx.canvas;withEffects(clip,{picture:()=>({image:canvas,width:canvas.width,height:canvas.height}),opaque:true,exact:false,x:0,y:0,w,h});ctx.restore();}
       continue;
+    }
+    if(clip.type==='scene'){
+      let picture=stage?pool.scenes.get(clip,time,sceneSize(clip,sx,sy,ctx.canvas,detail)):null;
+      if(strict&&!picture?.exact)throw Error(picture?.problem||`${clip.name} was not ready to be drawn. Export again.`);
+      if(picture?.problem)problem=picture.problem;if(!picture?.canvas||!opacity)continue;
+      if(clip.scene.behind)picture=pool.scenes.behind(clip,time,project,picture);
+      const {canvas,serial}=picture,box={x:-clip.width/2,y:-clip.height/2,w:clip.width,h:clip.height};
+      ctx.save();ctx.globalAlpha=opacity;ctx.translate(clip.x,clip.y);ctx.rotate(clip.rotation*Math.PI/180);
+      if(!withEffects(clip,{picture:()=>({image:canvas,width:canvas.width,height:canvas.height}),version:{serial},...box}))ctx.drawImage(canvas,box.x,box.y,box.w,box.h);
+      ctx.restore();continue;
     }
     let media=decoded?null:pool?.get(asset,clip.id),copy=null;
     if(media&&asset.type!=='image'){
@@ -129,7 +140,7 @@ export function drawFrame(ctx,project,time,pool,{playing=false,speed=1,silent=fa
     }else{const x=-clip.width/2,y=-clip.height/2;ctx.fillStyle='#22212d';ctx.fillRect(x,y,clip.width,clip.height);ctx.fillStyle='#a4a0b4';ctx.font='32px sans-serif';ctx.textAlign='center';ctx.fillText(hasMedia(asset)?'Loading media…':'Media offline — relink source',0,0);}
     ctx.restore();
   }
-  for(const clip of upcoming){const asset=assets.get(clip.assetId),media=copies&&pool.getCopy(asset,clip.id)||pool.get(asset,clip.id);if(!media||asset.type==='image')continue;active.add(media);prepare(media,clip,clock,speed,fps);}
+  for(const clip of upcoming){if(clip.type==='scene'){pool.scenes.prepare(clip,sceneSize(clip,sx,sy,ctx.canvas,detail));continue;}const asset=assets.get(clip.assetId),media=copies&&pool.getCopy(asset,clip.id)||pool.get(asset,clip.id);if(!media||asset.type==='image')continue;active.add(media);prepare(media,clip,clock,speed,fps);}
   if(pool){for(const {element}of pool.items.values())if(element.pause&&!active.has(element))element.pause();pool.effectProblem=problem;}ctx.restore();
 }
 
@@ -138,6 +149,7 @@ export async function exportWebM(project,onProgress=()=>{},signal,options={}){
   const {exportPrecise}=await import('./video-export.mjs');return exportPrecise(project,onProgress,signal,{container:options.container==='mp4'?'mp4':'webm'});
 }
 export async function exportRecordedWebM(project,onProgress=()=>{},signal){
+  if(project.clips.some(c=>c.type==='scene'&&c.start<project.duration))throw Error('Simulations cannot be exported in real time. Choose Export MP4 or Export video, which wait for every picture.');
   const missing=project.clips.find(c=>['video','image'].includes(c.type)&&c.opacity>0&&c.start<project.duration&&!hasMedia(project.assets.find(a=>a.id===c.assetId)));
   if(missing)throw new Error(`Relink “${missing.name}” before exporting video. Offline media cannot be rendered.`);
   if(!globalThis.MediaRecorder||!HTMLCanvasElement.prototype.captureStream)throw new Error('WebM export is unavailable in this browser. Try Chrome or Edge.');
