@@ -15,3 +15,5 @@
 .oto-photo-source button{border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:7px;min-height:30px;padding:0 10px;font-size:12px}
 .oto-photo-source button:hover:not(:disabled){background:var(--hover)}
 .oto-app:has(.smart-bar) .oto-toast{top:160px;bottom:auto}
+.match-layer{display:grid;gap:4px;margin:6px 0;color:var(--fx-soft)}.match-layer select{min-height:30px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--text);padding:0 8px;min-width:0}
+.match-reference{display:grid;grid-template-columns:96px 1fr;gap:12px;align-items:center;margin:8px 0}.match-reference img{width:96px;max-height:110px;object-fit:contain;border-radius:7px}.match-reference fieldset{border:0;padding:0;margin:0;display:grid;gap:4px}.match-reference legend{padding:0 0 4px;color:var(--fx-soft)}.match-reference label{display:flex;align-items:center;gap:7px;min-height:24px}.match-reference input{accent-color:var(--blue)}
