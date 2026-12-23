@@ -24,3 +24,5 @@ test('settings are checked',()=>{
   assert.equal(normalizeScene(null),null);const scene=newScene('smoke',{settings:{wind:-40}});assert.equal(scene.settings.wind,-40);assert.deepEqual(normalizeScene(JSON.parse(JSON.stringify(scene))),scene);
   for(const bad of [{version:2,kind:'smoke'},{version:1,kind:'toString'},{version:1,kind:'smoke',settings:{wind:500}},{version:1,kind:'smoke',settings:{nope:1}},{version:1,kind:'type',settings:{text:'a\nb'}},{version:1,kind:'type',settings:{text:' '}},{version:1,kind:'smoke',order:'behind'},{version:1,kind:'smoke',settings:{color:'red'}}])assert.throws(()=>normalizeScene(bad));
 });
+
+test('a scene can name the look of the photo it was drawn over',()=>{assert.equal(normalizeScene({...newScene('water',{photo:'p'}),over:'abc123'}).over,'abc123');assert.equal(newScene('water',{photo:'p'}).over,null);assert.throws(()=>normalizeScene({...newScene('water',{photo:'p'}),over:'<b>'}));});

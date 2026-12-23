@@ -6,6 +6,8 @@ The first release includes an editable demo, a media bin, up to 16 visual tracks
 
 Every picture clip can carry the effects and looks of FluxFoto, with keyframes. An adjustment clip changes all tracks below it. An effect can be limited to a shape with keyframes, or to something you click, which FluxVideo then follows through the shot. Large footage can get a smaller preview copy for smoother playback; exports always use the original. See [effects, looks and preview copies](docs/EFFECTS.md).
 
+Smoke, sparks, water and 3D type can be added as clips. They stay editable, can move with keyframes, and can go behind something you select in the footage. They are calculated on your computer, without AI. See [simulations](docs/SIMULATIONS.md).
+
 Ask Flux uses the suite's existing FluxEffects AI connection. Proposed timeline changes are validated, previewed, and applied as one undoable edit. Selected-clip scope and locked clips are enforced. Media bytes, source paths, and unrelated clips are excluded from the AI context. Actual AI availability depends on the configured gateway account.
 
 FluxLab can send a saved video or audio result directly to the editor. Review the playable preview, choose **Add to project**, then click the source in the media bin to place it on the timeline. The transfer carries the saved file bytes, so it does not depend on an expiring generation URL. MP4/WebM and MP3/WAV handoffs support up to 64 MiB with browser-compatible codecs; native projects retain those sources. Video export now includes the stereo sound mix; bounded codec and resource limits are described below.

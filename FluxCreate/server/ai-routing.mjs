@@ -7,6 +7,8 @@ const checkAbort = signal => {if (signal?.aborted) throw signal.reason || new DO
 function provenance(result) {
  return {provider:boundedText(result.provider,'unknown'),model:boundedText(result.model,'unknown'),gateway:boundedText(result.gateway,'unknown')};
 }
+/** Statuses that mean the provider turned the request away, so nothing was generated or charged. */
+export const providerRefused=status=>[400,401,402,403,404,422,429].includes(Number(status));
 /** Explicit non-streaming HTTP rejections only; a wrapped output/parse error is not a rejection. */
 export function normalizeTextError(error) {
  const forbidden = /Abort|Timeout|NoObject|NoOutput|Parse|Validation|InvalidRequest|InvalidArgument|ModelNotFound/.test(error?.name || '');

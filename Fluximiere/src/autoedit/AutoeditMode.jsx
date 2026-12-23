@@ -8,7 +8,7 @@ import {loadMusicFile,blobDataURL} from '../music-video/media.mjs';
 import {attachSong} from '../music-video/workspace.mjs';
 import {applyMusicAnchors} from '../music-video/analysis.mjs';
 import MusicMap from '../music-video/MusicMap.jsx';
-import {apiURL} from '../../../FluxCreate/shared/hosting.mjs';
+import {sendAI} from '../../../FluxCreate/shared/ai-request.mjs';
 import '../music-video/music-video.css';
 import './autoedit.css';
 
@@ -39,7 +39,7 @@ export function AutoeditMode({onClose,onApply}){
   let job=p.job&&p.job.status!=='ready'?{...p.job,status:'running'}:{id:crypto.randomUUID(),baseRevision:p.revision,status:'running',nextIndex:0,patches:[],model:'google/gemini-4-argon'};p=await persist({...p,job});setRetry(false);
   try{while(job.nextIndex<total){current();const snapshot=await readAutoeditWorkspace();if(snapshot.version!==state.current.version)throw Error('This Autoedit changed in another tab. Reopen it before continuing.');setBusy(`Gemini is editing cuts ${job.nextIndex+1}–${Math.min(total,job.nextIndex+16)} of ${total}`);
     const requestPlan={...p,cuts:p.cuts.map(c=>({...c,...job.patches.find(patch=>patch.id===c.id)})),job:null};
-    const response=await fetch(apiURL('fluximiere','/lab/autoedit/edit'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(buildEditorRequest(requestPlan,job.nextIndex)),signal});const result=await response.json();current();if(!response.ok)throw Error(result.error||'The editor could not complete this page.');
+    const {response,result}=await sendAI('fluximiere','/lab/autoedit/edit',buildEditorRequest(requestPlan,job.nextIndex),{signal});current();if(!response.ok)throw Error(result.error||'The editor could not complete this page.');
     const expected=p.cuts.filter(c=>!c.locked).slice(job.nextIndex,job.nextIndex+16);if(result.planId!==p.id||result.revision!==p.revision||result.startIndex!==job.nextIndex||result.nextIndex!==job.nextIndex+expected.length||!Array.isArray(result.cuts)||result.cuts.length!==expected.length||result.cuts.some((c,i)=>c.id!==expected[i].id))throw Error('The editor returned a stale or incomplete page.');applyEditProposal(p,{planId:p.id,revision:p.revision,cuts:result.cuts});
     job={...job,nextIndex:result.nextIndex,patches:[...job.patches,...result.cuts],status:result.nextIndex===total?'ready':'running'};p=await persist({...p,job});
    }}catch(e){if(alive.current&&state.current.plan.revision===p.revision&&!readonly){try{await persist({...state.current.plan,job:{...job,status:'uncertain'}});}catch{}}throw e;}

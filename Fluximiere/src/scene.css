@@ -1,0 +1,6 @@
+/* Simulation clips: smoke, sparks, water and 3D type. */
+.scene-presets>button svg{color:var(--accent)}.scene-presets>p{font-size:11px;line-height:1.5;color:var(--muted);margin:4px 2px}
+.timeline-clip.scene{background:#cfe3ea;color:#2f5e70;border-color:#a9cbd7}[data-theme=dark] .timeline-clip.scene{background:#24414c;color:#b9deea;border-color:#3a5f6d}
+.clip-scene .fx-empty{display:flex;align-items:center;gap:6px}.clip-scene .fx-tools button{display:inline-flex;align-items:center;gap:5px}
+.clip-scene .fx-blend input[type=text]{min-width:0;width:100%;height:30px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--text);padding:0 8px;font:inherit}.clip-scene .fx-blend input[type=color]{width:46px;height:28px;padding:2px;border:1px solid var(--line);border-radius:7px;background:var(--panel)}
+.scene-anchor{pointer-events:all;cursor:move}.scene-anchor circle{fill:#0006;stroke:#fff;stroke-width:2;filter:drop-shadow(0 0 1px #000)}.scene-anchor path{stroke:#fff;stroke-width:1.5}

@@ -2,14 +2,15 @@ import React,{useEffect,useRef,useState} from 'react';
 import {Cloud,Droplets,Flame,Move,RefreshCw,Shuffle,Type} from 'lucide-react';
 import {PLACEMENT,SCENES,normalizeScene} from '../../FluxFX/scenes.mjs';
 import {holdImage} from './renderer.mjs';
-import {PREVIEW_EDGE,choosePhoto,drawScene,insertScene,isPhoto,sceneLayer,scenePhoto,scenePicture} from './scene-object.mjs';
+import {PREVIEW_EDGE,choosePhoto,drawScene,frameOf,insertScene,isPhoto,photoLook,sceneLayer,scenePhoto,scenePicture,showsPhoto,staleWater} from './scene-object.mjs';
 import './scene.css';
 
 const ICONS={smoke:Cloud,sparks:Flame,water:Droplets,type:Type};
 let previews=0;
 // The person places the simulation and sets its wind, time and color. Physics draws it, without AI.
 // While something moves the scene is drawn small. It is saved at full detail once the hand is still.
-export function useScenes({projectRef,commit,select,notice}){
+const drawnOver=(scene,photo)=>photo&&showsPhoto({scene})?{...scene,over:photoLook(photo)}:scene;
+export function useScenes({project,projectRef,commit,amend,select,notice}){
   const [draft,setDraft]=useState(null),[busy,setBusy]=useState(''),live=useRef(null),task=useRef(null),key=useRef('');
   const show=next=>{live.current=next;setDraft(next);if(!next&&key.current){holdImage(key.current,null);key.current='';}};
   const stop=()=>{task.current?.abort();task.current=null;setBusy('');show(null);};
@@ -34,7 +35,7 @@ export function useScenes({projectRef,commit,select,notice}){
   const settle=()=>{
     const now=live.current;if(!now||now.saving)return;const layer=find(now.id);if(!layer)return stop();if(same(now.scene,layer.scene)&&!now.again)return stop();
     now.saving=true;run('Drawing at full detail…',async signal=>{
-      const photo=scenePhoto(projectRef.current,layer),frame=photo?{x:photo.x,y:photo.y,width:photo.width,height:photo.height,rotation:photo.rotation}:{},scene=now.scene;
+      const photo=scenePhoto(projectRef.current,layer),frame=photo?frameOf(photo):{},scene=drawnOver(now.scene,photo);
       const src=scenePicture(await drawScene({...layer,...frame,scene},photo,{signal}));signal.throwIfAborted();
       const current=find(now.id);if(live.current!==now)return;if(!current||current.locked||!same(current.scene,now.before)){show(null);return;}
       const image=new window.Image();image.src=src;await image.decode();signal.throwIfAborted();
@@ -46,9 +47,22 @@ export function useScenes({projectRef,commit,select,notice}){
     show(null);run(`Preparing ${SCENES[kind].label.toLowerCase()}…`,async signal=>{
       const photo=choosePhoto(projectRef.current,selected),layer=sceneLayer(projectRef.current,kind,photo),src=scenePicture(await drawScene(layer,photo,{signal}));signal.throwIfAborted();
       if(photo&&!projectRef.current.layers.some(l=>l.id===photo.id))throw Error('The photo was removed. Add the simulation again.');
-      if(commit(p=>insertScene(p,{...layer,src})))select(layer.id);
+      if(commit(p=>insertScene(p,{...layer,src,scene:drawnOver(layer.scene,photo)})))select(layer.id);
     });
   };
+  // Keeps water in step with its photo. The redraw belongs to the photo's change, so it is not an undo step of its own.
+  const refused=useRef('');
+  useEffect(()=>{
+    if(draft||busy)return;const layer=staleWater(project)[0];if(!layer)return;const photo=scenePhoto(project,layer),state=layer.id+photoLook(photo)+JSON.stringify([frameOf(photo),layer.scene]);if(refused.current===state)return;
+    const timer=setTimeout(()=>run('Updating the water…',async signal=>{
+      try{
+        const scene=drawnOver(layer.scene,photo),frame=frameOf(photo),src=scenePicture(await drawScene({...layer,...frame,scene},photo,{signal}));signal.throwIfAborted();
+        const image=new window.Image();image.src=src;await image.decode();signal.throwIfAborted();const now=find(layer.id);
+        if(now&&same(now.scene,layer.scene))amend(p=>({...p,layers:p.layers.map(l=>l.id===layer.id?{...l,...frame,src,scene}:l)}));
+      }catch(e){if(!signal.aborted)refused.current=state;throw e;}
+    }),400);
+    return()=>clearTimeout(timer);
+  },[project,draft,busy]);
   const apply=p=>{const d=live.current;return d?.src?{...p,layers:p.layers.map(l=>l.id===d.id?{...l,src:d.src}:l)}:p;};
   return{draft,busy,change,settle,again,add,stop,apply};
 }

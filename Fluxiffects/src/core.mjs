@@ -1,5 +1,6 @@
 import {normalizeSuiteSource} from '../../FluxCreate/shared/suite-source.mjs';
 import { validateExchange } from '@flux-studio/exchange';
+import {normalizeLayerLook,projectVersion} from './layer-look.mjs';
 /** The serializable, renderer-independent FluxMotion project model. */
 export const EASINGS = Object.freeze({linear: 'Linear', 'ease-in': 'Ease in', 'ease-out': 'Ease out', 'ease-in-out': 'Easy ease', hold: 'Hold'});
 export const SCENE3D_DEFAULTS = Object.freeze({modelX: 0, modelY: 0, modelZ: 0, modelRotationX: 0, modelRotationY: 0, modelRotationZ: 0, modelScale: 1, cameraYaw: 0, cameraPitch: 0, cameraZoom: 1, modelClip: 0, modelLoop: true});
@@ -284,6 +285,7 @@ function normalizeLayer(input, comp, warnings, counters) {
     if (!EFFECTS.has(entry.type)) {warnings.push(`Skipped unsupported effect "${String(entry.type).slice(0, 80)}" on ${layer.name}.`); continue;}
     layer.effects.push({id: identifier(entry.id, uid(), 'effect id'), type: entry.type, enabled: bool(entry.enabled, true, 'effect enabled'), amount: number(entry.amount, 0, 'effect amount', -10000, 10000)});
   }
+  try {Object.assign(layer, normalizeLayerLook(input, type));} catch (error) {fail(`look on "${layer.name}": ${error.message}`);}
   if (input.keyframes !== undefined) object(input.keyframes, 'keyframes');
   for (const [property, entries] of Object.entries(input.keyframes ?? {})) {
     if (!ANIMATABLE_PROPERTIES.includes(property)) {warnings.push(`Skipped animation for unsupported property "${property.slice(0, 80)}".`); continue;}
@@ -347,7 +349,7 @@ export function parseProject(text) {
     data = object(data.motion, 'portable composition');
   }
   if (data.format !== 'fluxiffects' && data.format !== 'fluxiffects-ae') throw new Error('Unrecognized project format. Open a .fluxiffects file or JSON created by the After Effects bridge.');
-  if (data.version !== undefined && data.version !== 1) fail('this project version is not supported.');
+  if (data.version !== undefined && data.version !== 1 && data.version !== 2) fail('this project version is not supported.');
   const warnings = suiteWarning ? [suiteWarning] : [], counters = {layers: 0, keys: 0, metadata: 0};
   const assets = array(data.assets, [], 'assets', 2000).map(asset => normalizeAsset(asset, warnings, counters));
   const assetIds = new Set();
@@ -382,7 +384,7 @@ export function parseProject(text) {
   });
   if (!compositions.length) fail('at least one composition is required.');
   const activeCompId = compIds.has(data.activeCompId) ? data.activeCompId : compositions[0].id;
-  const project = {format: 'fluxiffects', version: 1, id: identifier(data.id, uid(), 'project id'), name: string(data.name, 'Untitled project', 'project name'), activeCompId, compositions, assets};
+  const project = {format: 'fluxiffects', version: projectVersion({compositions}), id: identifier(data.id, uid(), 'project id'), name: string(data.name, 'Untitled project', 'project name'), activeCompId, compositions, assets};
   preserveInterchange(data, project, warnings, counters);
   if (data.brief !== undefined) project.brief = string(data.brief, '', 'creative brief', 6000);
   if (data.exchange !== undefined) project.exchange = validateExchange(data.exchange);

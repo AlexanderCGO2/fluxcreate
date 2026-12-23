@@ -6,7 +6,7 @@ A standalone, local motion design editor with a calm, Apple-inspired interface. 
 
 Double-click **Start-Fluxiffects.cmd**, or open **http://localhost:4320** while the local server is running.
 
-Keep the sibling `FluxExchange`, `FluxCreate`, and `Flux3D` projects beside this directory. They supply the exchange codec, suite integration, and shared 3D loader/compositor. Install Flux3D's dependencies before building FluxMotion from source. From this directory, with Node.js 22+ and pnpm installed:
+Keep the sibling `FluxExchange`, `FluxCreate`, `Flux3D`, `FluxFX`, `Fluxoto` and `Fluximiere` projects beside this directory. They supply the exchange codec, suite integration, shared 3D loader/compositor, and the shared looks. Install Flux3D's dependencies before building FluxMotion from source. From this directory, with Node.js 22+ and pnpm installed:
 
 ```sh
 pnpm install
@@ -26,7 +26,8 @@ For development, `pnpm dev` watches source changes; refresh the browser after an
 - **Animation:** position, scale, rotation, opacity and other numeric property tracks; linear, ease in, ease out, ease in/out and hold interpolation. A value graph displays the evaluated curve. Fade, rise, pop and drift presets create editable keyframes.
 - **Grouped animation:** select keys across properties on one layer, then move, nudge, drag, delete or copy/paste them atomically. Global-anchor paste preserves relative picture/audio timing and outgoing curves; see [scope and verification](docs/GROUPED-KEYFRAMES.md).
 - **Design:** text editing, font family/weight/size/tracking, shape fills, rounded corners, transforms, opacity and blend modes.
-- **Effects:** blur, glow, brightness, contrast, saturation and grayscale controls. The renderer also supports shadow, hue and sepia in imported project data.
+- **Looks:** the light, color, lens and film effects of FluxFoto and FluxVideo on any layer with a picture, with keyframes, starter looks and look files. See [format and limits](docs/LOOKS.md).
+- **Basic effects:** blur, glow, brightness, contrast, saturation and grayscale controls. The renderer also supports shadow, hue and sepia in imported project data.
 - **Media:** import and embed images/video/audio; relink missing AE footage; preview audio; adjust per-layer volume, mute, playback speed and source start. Trimming and splitting preserve source timing.
 - **Freeze frames:** create a PNG copy from the video frame at the playhead, holding over the whole layer duration. Keeps editable picture keys/effects/parenting and retains the original video hidden and muted in one Undo. See [scope and limits](docs/FREEZE-FRAME.md).
 - **Projects:** undo/redo, device-local IndexedDB autosave and portable JSON save/reopen, including imported media.
@@ -108,6 +109,7 @@ pnpm test
 pnpm test:browser
 pnpm test:freeze
 pnpm test:grouped-keys
+pnpm test:looks
 node scripts/renderer-smoke.mjs
 node scripts/editing-regression.mjs
 node scripts/ai-exchange-smoke.mjs

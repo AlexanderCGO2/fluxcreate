@@ -2,12 +2,18 @@ import {checkExport,validateVideoExport,preciseCodec,encodeCompositionWebM} from
 import { evaluateLayer } from './core.mjs';
 import { loadSceneSource } from '../../Flux3D/src/compositor.mjs';
 import {audioLayerGain,renderCompositionAudio} from './audio.mjs';
+import {EffectStage,LONGEST,changesNothing} from '../../Fluximiere/src/effect-renderer.mjs';
+import {showsEffects} from '../../Fluximiere/src/effects.mjs';
+import {canHaveLook} from './layer-look.mjs';
 
 // Canvas rendering stays in composition pixels. The preview may use any backing size.
 const assetCache = new Map();
 const exportAssetKeys = new Set();
 const layerMedia = new Map();
 const layerScenes = new Map();
+const lookStages = new Map();
+const elementNumbers = new WeakMap();
+let elementCount = 0;
 const mediaSubscribers = new Set();
 const IDENTITY = [1, 0, 0, 1, 0, 0];
 const BLEND_MODES = new Set(['source-over', 'multiply', 'screen', 'overlay', 'lighten', 'darken', 'difference', 'exclusion', 'color-dodge', 'color-burn', 'hard-light', 'soft-light']);
@@ -269,6 +275,7 @@ export function syncMedia(comp, assets, time, playing = false) {
 
 /** Release an export's isolated media instances, or stop media when closing a project. */
 export function disposeCompositionMedia(compId) {
+  lookStages.get(compId)?.dispose(); lookStages.delete(compId);
   for (const [key, record] of layerScenes) if (record.compId === compId) disposeSceneRecord(key, record);
   for (const [key, record] of layerMedia) {
     if (record.compId !== compId) continue;
@@ -331,7 +338,8 @@ function applyEffects(ctx, layer) {
   ctx.filter = filters.length ? filters.join(' ') : 'none';
 }
 
-function drawText(ctx, layer, width, height) {
+/** Sets the font of the context and returns where each line goes. */
+function layoutText(ctx, layer, width, height) {
   const fontSize = Math.max(1, number(layer.fontSize, 48));
   const family = layer.fontFamily || 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   ctx.font = `${layer.fontStyle || 'normal'} ${layer.fontWeight || 600} ${fontSize}px ${family}`;
@@ -343,13 +351,17 @@ function drawText(ctx, layer, width, height) {
   const lines = String(layer.text ?? 'Text').split('\n');
   const textHeight = lines.length * lineHeight;
   const offsetY = layer.verticalAlign === 'middle' ? (height - textHeight) / 2 : layer.verticalAlign === 'bottom' ? height - textHeight : 0;
+  return lines.map((line, index) => ({ line, x, y: offsetY + index * lineHeight }));
+}
+
+function drawText(ctx, layer, width, height) {
+  const lines = layoutText(ctx, layer, width, height);
   ctx.fillStyle = fillStyle(ctx, layer, width, height);
-  for (let index = 0; index < lines.length; index++) {
-    const y = offsetY + index * lineHeight;
-    if (layer.fill !== 'none') ctx.fillText(lines[index], x, y);
+  for (const { line, x, y } of lines) {
+    if (layer.fill !== 'none') ctx.fillText(line, x, y);
     if (layer.stroke && number(layer.strokeWidth) > 0) {
       ctx.strokeStyle = layer.stroke; ctx.lineWidth = number(layer.strokeWidth);
-      ctx.strokeText(lines[index], x, y);
+      ctx.strokeText(line, x, y);
     }
   }
 }
@@ -406,9 +418,92 @@ function drawLayer(ctx, layer, originalLayer, comp, assets, time, options = {}) 
   }
 }
 
+let measuring = null;
+/** Where a drawn layer has pixels. Text and strokes may reach outside the layer's own box, and must not be cut off there. */
+function inkBox(layer, width, height) {
+  const stroke = layer.stroke && number(layer.strokeWidth) > 0 ? number(layer.strokeWidth) : 0;
+  if (layer.type !== 'text') return { x: -stroke / 2, y: -stroke / 2, w: width + stroke, h: height + stroke };
+  const ctx = measuring ??= document.createElement('canvas').getContext('2d');
+  // The outline of a sharp letter corner reaches well past half the stroke width.
+  const reach = 2 + stroke * 3;
+  let left = 0, top = 0, right = width, bottom = height;
+  for (const { line, x, y } of layoutText(ctx, layer, width, height)) {
+    const ink = ctx.measureText(line);
+    left = Math.min(left, x - ink.actualBoundingBoxLeft - reach); right = Math.max(right, x + ink.actualBoundingBoxRight + reach);
+    top = Math.min(top, y - ink.actualBoundingBoxAscent - reach); bottom = Math.max(bottom, y + ink.actualBoundingBoxDescent + reach);
+  }
+  return { x: left, y: top, w: right - left, h: bottom - top };
+}
+
+const DRAWN = ['type', 'text', 'fill', 'gradient', 'stroke', 'strokeWidth', 'cornerRadius', 'fontFamily', 'fontStyle', 'fontSize', 'fontWeight', 'letterSpacing', 'lineHeight', 'textAlign', 'verticalAlign'];
+/** The picture a look starts from, as { x, y, w, h } in layer pixels and a way to get its image. Null while media is loading.
+ *  Its size depends on the composition and never on the preview, so the preview and an export start from the same picture. */
+function lookPicture(layer, original, comp, assets, time, matrix) {
+  const { width, height } = dimensions(layer);
+  if (width <= 0 || height <= 0) return null;
+  const box = { x: 0, y: 0, w: width, h: height }, across = Math.hypot(matrix[0], matrix[1]), down = Math.hypot(matrix[2], matrix[3]);
+  if (layer.type === 'image' || layer.type === 'video') {
+    const media = getLayerMedia(comp, original, assetFor(assets, layer.assetId));
+    if (!media || !mediaReady(media, layer.type)) return null;
+    const w = media.videoWidth || media.naturalWidth, h = media.videoHeight || media.naturalHeight, long = Math.max(w, h);
+    if (!w || !h) return null;
+    if (!elementNumbers.has(media)) elementNumbers.set(media, ++elementCount);
+    return { ...box, long, rounded: true, options: { picture: () => ({ image: media, width: w, height: h }), pixelScale: Math.min(LONGEST, long) / long, ...(layer.type === 'image' ? { version: elementNumbers.get(media) } : { opaque: true }) } };
+  }
+  if (layer.type === 'scene3d') {
+    const record = getLayerScene(comp, original, assetFor(assets, layer.assetId));
+    if (!record?.instance || record.error) return null;
+    const sample = Math.max(0, (time - number(layer.start)) * number(layer.playbackRate, 1) + number(layer.sourceIn));
+    return { ...box, long: 0, rounded: true, options: { pixelScale: across, picture: () => {
+      const image = record.instance.render({ time: sample, layer, width: Math.max(1, width * across), height: Math.max(1, height * down) });
+      return { image, width: image.width, height: image.height };
+    } } };
+  }
+  const ink = inkBox(layer, width, height);
+  // Steps of two keep a picture steady while its layer slowly grows.
+  let scale = 2 ** clamp(Math.ceil(Math.log2(Math.max(across, down, 1e-6))), -6, 10);
+  while (scale > 1 / 64 && (Math.max(ink.w, ink.h) * scale > LONGEST || ink.w * ink.h * scale * scale > 33177600)) scale /= 2;
+  const w = Math.max(1, Math.round(ink.w * scale)), h = Math.max(1, Math.round(ink.h * scale));
+  const picture = () => {
+    const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext('2d'); ctx.setTransform(w / ink.w, 0, 0, h / ink.h, -ink.x * w / ink.w, -ink.y * h / ink.h);
+    drawLayer(ctx, layer, original, comp, assets, time);
+    return { image: canvas, width: w, height: h };
+  };
+  // Text drawn before its font arrived has to be drawn again.
+  const settled = layer.type !== 'text' || document.fonts?.status !== 'loading';
+  return { ...ink, long: 0, options: { picture, pixelScale: w / ink.w, ...(settled ? { version: { ...Object.fromEntries(DRAWN.map(key => [key, layer[key] ?? null])), width, height, w, h } } : {}) } };
+}
+
+/** Draw a layer through its FluxFX stack. Returns false when the plain layer should be drawn instead. */
+function drawLook(ctx, layer, original, comp, assets, time, options, matrix, sx, sy) {
+  if (!canHaveLook(original) || !showsEffects(original)) return false;
+  const fps = number(comp.fps, 30), id = comp.id || 'composition';
+  try {
+    if (changesNothing(original, time, fps)) return false;
+    const from = lookPicture(layer, original, comp, assets, time, matrix);
+    if (!from) return false;
+    if (!lookStages.has(id)) lookStages.set(id, new EffectStage());
+    const wide = from.w * Math.hypot(matrix[0], matrix[1]) * sx, tall = from.h * Math.hypot(matrix[2], matrix[3]) * sy;
+    // There is no use in more pixels than the frame or the source has.
+    const size = Math.min(1, Math.max(ctx.canvas.width, ctx.canvas.height, from.long) / Math.max(wide, tall, 1e-6)) * clamp(number(options.detail, 1), .1, 1);
+    ctx.save();
+    try {
+      if (from.rounded && number(layer.cornerRadius) > 0) { roundedRect(ctx, layer.width, layer.height, layer.cornerRadius); ctx.clip(); }
+      lookStages.get(id).draw(ctx, original, { time, fps, exact: !options.playing, ...from.options, width: Math.max(1, Math.round(wide * size)), height: Math.max(1, Math.round(tall * size)), x: from.x, y: from.y, w: from.w, h: from.h });
+    } finally { ctx.restore(); }
+    return true;
+  } catch (error) {
+    // An export never leaves a look out silently.
+    if (options.throwMediaErrors) throw error;
+    options.onLookProblem?.(error.message); return false;
+  }
+}
+
 export function renderComposition(ctx, comp, assets, time = 0, options = {}) {
   if (!ctx || !comp || !comp.width || !comp.height) return;
   pruneCompositionScenes(comp, assets);
+  lookStages.get(comp.id || 'composition')?.keep(new Set(comp.layers?.filter(layer => layer.fx && isActive(layer, time, comp)).map(layer => layer.id)));
   const sx = ctx.canvas.width / comp.width, sy = ctx.canvas.height / comp.height;
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -427,7 +522,8 @@ export function renderComposition(ctx, comp, assets, time = 0, options = {}) {
     ctx.globalAlpha = opacity;
     ctx.globalCompositeOperation = BLEND_MODES.has(layer.blendMode) ? layer.blendMode : 'source-over';
     applyEffects(ctx, layer);
-    drawLayer(ctx, layer, original, comp, assets, time, options);
+    // The look changes the layer's own picture. Blur, shadow and the other basic effects then work on the result.
+    if (!drawLook(ctx, layer, original, comp, assets, time, options, matrix, sx, sy)) drawLayer(ctx, layer, original, comp, assets, time, options);
     ctx.restore();
   }
   if (options.selectionId) {
