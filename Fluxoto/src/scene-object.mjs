@@ -1,6 +1,6 @@
 import {newLayer} from './model.mjs';
 import {SCENES,newScene} from '../../FluxFX/scenes.mjs';
-import {depthCanvas,imageFor,maskCanvas,readyImages} from './renderer.mjs';
+import {depthCanvas,finishedCanvas,imageFor,maskCanvas,readyImages} from './renderer.mjs';
 
 // Simulations as layers: the picture is stored in `src` and the settings that made it in `scene`.
 let scenes=null;
@@ -15,6 +15,25 @@ export function sceneLayer(project,kind,photo){
 }
 export function insertScene(project,layer){const at=project.layers.findIndex(l=>l.id===layer.scene.photo),layers=[...project.layers];layers.splice(Math.max(0,at),0,layer);return{...project,layers};}
 
+// Water shows the photo through it, so its picture has to follow every change to the photo.
+export const showsPhoto=l=>l.scene?.kind==='water';
+const marks=new Map();
+function mark(text){let a=0x811c9dc5,b=0x9e3779b9;for(let i=0;i<text.length;i++){const c=text.charCodeAt(i);a=Math.imul(a^c,0x01000193);b=Math.imul(b^c,0x85ebca6b)^b>>>13;}return(a>>>0).toString(36)+(b>>>0).toString(36)+text.length.toString(36);}
+// Pictures are long and rarely change, so each is read once.
+const short=(key,value)=>{if(typeof value!=='string'||value.length<2000)return value;let known=marks.get(value);if(!known){known=mark(value);marks.set(value,known);if(marks.size>40)marks.delete(marks.keys().next().value);}return known;};
+// What the photo looks like, without its place, name or layer opacity.
+export function photoLook(photo){const {id,name,x,y,rotation,opacity,blend,visible,locked,...look}=photo;return mark(JSON.stringify(look,short));}
+const FRAME=['x','y','width','height','rotation'];
+export const frameOf=photo=>Object.fromEntries(FRAME.map(k=>[k,photo[k]]));
+// The water layers whose photo has changed since they were drawn.
+export function staleWater(project){return project.layers.filter(l=>{if(!showsPhoto(l))return false;const photo=scenePhoto(project,l);return!!photo&&(l.scene.over!==photoLook(photo)||FRAME.some(k=>l[k]!==photo[k]));});}
+
+let seen=null;
+async function through(layer,photo){
+  if(!photo||!showsPhoto(layer))return{};const look=photoLook(photo);
+  if(seen?.look!==look){const canvas=await finishedCanvas(photo,FULL_EDGE),image=await createImageBitmap(canvas);canvas.width=canvas.height=1;seen?.image.close();seen={look,image};}
+  return{source:seen.image};
+}
 let held=null;
 const drop=()=>{held?.image.close();held=null;};
 // What hides the scene, as an opaque gray picture. Kept while someone moves a slider.
@@ -34,7 +53,7 @@ let turn=Promise.resolve();
 export function drawScene(layer,photo,options={}){const drawn=turn.then(()=>{options.signal?.throwIfAborted();return draw(layer,photo,options);});turn=drawn.catch(()=>{});return drawn;}
 async function draw(layer,photo,{edge=FULL_EDGE,signal}){
   const image=photo&&imageFor(photo.src),natural=edge===PREVIEW_EDGE?edge:Math.max(layer.width,layer.height,image?.naturalWidth??0,image?.naturalHeight??0),f=Math.min(edge,natural)/Math.max(layer.width,layer.height);
-  const width=Math.max(2,Math.round(layer.width*f)),height=Math.max(2,Math.round(layer.height*f)),drawer=await engine(),hidden=await cover(layer.scene,photo);signal?.throwIfAborted();
+  const width=Math.max(2,Math.round(layer.width*f)),height=Math.max(2,Math.round(layer.height*f)),drawer=await engine(),hidden={...await cover(layer.scene,photo),...await through(layer,photo)};signal?.throwIfAborted();
   const drawn=await drawer.draw(layer.scene,{width,height,...hidden,signal}),copy=document.createElement('canvas');copy.width=width;copy.height=height;copy.getContext('2d').drawImage(drawn,0,0,width,height);return copy;
 }
 // WebP keeps soft smoke small. Browsers that cannot write it return a PNG instead.

@@ -16,7 +16,7 @@ export const SCENES={
   sparks:{label:'Sparks',height:6,pitch:0,anchor:'Where the sparks start',controls:{
     amount:num('Amount',40,1,100),wind:num('Wind',0,-100,100),force:num('Force',60,1,100),fall:num('Fall',50,0,100),spread:num('Spread',45,0,100),color:color('Color','#ff9a2e'),glow:num('Glow',30,0,100),moment:moment(3),seed}},
   water:{label:'Water',height:7,pitch:14,anchor:'Middle of the water',controls:{
-    motion:choice('Motion','wave',[['wave','Breaking wave'],['drop','Falling drop']]),push:num('Push',35,0,100),thickness:num('Thickness',10,0,100),color:color('Color','#2484a8'),opacity:num('Opacity',60,1,100),moment:moment(1.2,6),seed}},
+    motion:choice('Motion','wave',[['wave','Breaking wave'],['drop','Falling drop']]),push:num('Push',35,0,100),thickness:num('Thickness',10,0,100),color:color('Color','#2484a8'),opacity:num('Opacity',75,1,100),moment:moment(1.2,6),seed}},
   type:{label:'3D type',height:9,pitch:0,anchor:'Middle of the text',controls:{
     text:{label:'Text',kind:'text',value:'FLUX',max:48},depth:num('Depth',25,1,100),turn:num('Turn',-25,-80,80,1,'°'),tilt:num('Tilt',0,-80,80,1,'°'),spacing:num('Spacing',12,0,100),color:color('Color','#f2efe6'),shine:num('Shine',35,0,100)}},
 };
@@ -39,8 +39,10 @@ export function normalizeScene(raw){
   if(raw==null)return null;if(typeof raw!=='object'||Array.isArray(raw)||raw.version!==1||!Object.hasOwn(SCENES,raw.kind))fail('This scene needs a newer version of FluxCreate.');
   if(!ORDERS.includes(raw.order??'front'))fail('Unknown layer order in a scene.');
   if(raw.photo!=null&&(typeof raw.photo!=='string'||!raw.photo||raw.photo.length>100))fail('Invalid photo in a scene.');
+  // Water shows the photo through it. `over` names the look of the photo it was drawn with.
+  if(raw.over!=null&&(typeof raw.over!=='string'||!/^[0-9a-z]{1,40}$/.test(raw.over)))fail('Invalid photo mark in a scene.');
   const subject=normalizeMask(raw.subject);if(raw.order==='subject'&&!subject)fail('Select the subject first, then place the scene behind it.');
-  return{version:1,kind:raw.kind,place:settings(PLACEMENT,raw.place),settings:settings(SCENES[raw.kind].controls,raw.settings),order:raw.order??'front',photo:raw.photo??null,subject};
+  return{version:1,kind:raw.kind,place:settings(PLACEMENT,raw.place),settings:settings(SCENES[raw.kind].controls,raw.settings),order:raw.order??'front',photo:raw.photo??null,subject,over:raw.over??null};
 }
 export const newScene=(kind,values={})=>normalizeScene({version:1,kind,...values});
 
