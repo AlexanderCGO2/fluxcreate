@@ -64,7 +64,7 @@ export function colours(px,w=64,h=36){
 }
 /** 0 when two pictures share their colours, 1 when they share none. A cut to another shot is above CUT; movement within a shot stays below. */
 export function difference(a,b){let same=0;for(let i=0;i<a.length;i++)same+=Math.min(a[i],b[i]);return 1-same/4;}
-function coloursOf(bitmap){const x=new OffscreenCanvas(64,36).getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(bitmap,0,0,64,36);return colours(x.getImageData(0,0,64,36).data);}
+export function coloursOf(bitmap){const x=new OffscreenCanvas(64,36).getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(bitmap,0,0,64,36);return colours(x.getImageData(0,0,64,36).data);}
 let runs=0;
 /** Follows `scores` through the pictures in `indexes`. Returns why it stopped early, or '' when it reached the end. */
 export async function follow({ai,asset,fps,from,indexes,scores,signal,onFrame}){

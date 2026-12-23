@@ -2,6 +2,7 @@ import {createEngine} from '../../FluxFX/engine.mjs';
 import {activeEffects} from '../../FluxFX/format.mjs';
 import {stackAt} from './effects.mjs';
 import {decodeLoops,paintArea} from './areas.mjs';
+import {decodeDepth} from './depths.mjs';
 
 // One engine for the page. Every monitor and export has its own stage, so their pictures never mix.
 let engine=null,resets=0,generation=0,stages=0;
@@ -20,12 +21,12 @@ const newCanvas=(width,height)=>{const canvas=document.createElement('canvas');c
 const free=canvas=>{if(canvas)canvas.width=canvas.height=1;};
 
 export class EffectStage {
-  constructor(){this.prefix=`v${++stages}/`;this.pictures=new Map();this.results=new Map();this.areas=new Map();this.canvas=null;this.copy=null;this.stencil=null;}
+  constructor(){this.prefix=`v${++stages}/`;this.pictures=new Map();this.results=new Map();this.areas=new Map();this.depths=new Map();this.canvas=null;this.copy=null;this.stencil=null;}
   /** Draw one clip's picture with its effects.
    *  picture() returns {image,width,height}. A `version` says the picture is unchanged since the last call; without one it is always read again.
    *  width and height set the detail of the result; x, y, w, h place it in the context. */
-  draw(ctx,clip,{time,fps,picture,version=null,opaque=false,exact=true,pixelScale=1,outlines,sourceTime,width,height,x,y,w,h}){
-    const stack=stackAt(clip,time,fps,{pixelScale,outlines,sourceTime});
+  draw(ctx,clip,{time,fps,picture,version=null,opaque=false,exact=true,pixelScale=1,outlines,depth,sourceTime,width,height,x,y,w,h}){
+    const stack=stackAt(clip,time,fps,{pixelScale,outlines,depth,sourceTime});
     // A graphics reset in the middle of a frame gets one new start.
     for(let attempt=0;;attempt++){
       const fx=ready();if(!fx.supported)throw Error(`Effects cannot be drawn here. ${fx.reason}`);
@@ -48,9 +49,15 @@ export class EffectStage {
     const still=version!==null&&width*height<=LONGEST*LONGEST/4;let canvas=still?before?.canvas:this.canvas;canvas??=newCanvas(width,height);
     if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
     if(still)this.results.set(id,{canvas,look:null});else this.canvas=canvas;
-    const out=canvas.getContext('2d');out.clearRect(0,0,width,height);this.place(fx,id,stack,Math.min(exact?2048:1024,Math.max(width,height)),h/w);fx.paint(out,{source:key,stack,width,height,maskKey:effect=>`${key}/${effect}`});
+    const out=canvas.getContext('2d');out.clearRect(0,0,width,height);this.place(fx,id,stack,Math.min(exact?2048:1024,Math.max(width,height)),h/w);fx.paint(out,{source:key,stack,width,height,depth:this.measure(fx,id,stack,kept),maskKey:effect=>`${key}/${effect}`});
     if(still)this.results.get(id).look=look;
     ctx.drawImage(canvas,x,y,w,h);
+  }
+  /** Hand the depth of the picture to the graphics card. The picture's edges sharpen the map, so a new picture needs it again. */
+  measure(fx,id,stack,kept){
+    if(!stack.depth||!activeEffects(stack).some(e=>e.def.group==='Depth'))return null;
+    const key=this.prefix+id;if(kept&&fx.hasDepth(key)&&same(this.depths.get(id),stack.depth))return key;
+    const {width,height}=stack.depth;fx.setDepth(key,decodeDepth(stack.depth),{width,height,source:key});this.depths.set(id,stack.depth);return key;
   }
   /** Hand the areas of a clip's effects to the graphics card, each only when it changed. */
   place(fx,id,stack,long,shape){
@@ -62,7 +69,7 @@ export class EffectStage {
     }
     for(const effect of known.keys())if(!next.has(effect))fx.removeMask(`${this.prefix}${id}/${effect}`);
   }
-  forget(id){for(const effect of this.areas.get(id)?.keys()??[])engine?.removeMask?.(`${this.prefix}${id}/${effect}`);this.areas.delete(id);engine?.removeSource?.(this.prefix+id);this.pictures.delete(id);free(this.results.get(id)?.canvas);this.results.delete(id);}
+  forget(id){for(const effect of this.areas.get(id)?.keys()??[])engine?.removeMask?.(`${this.prefix}${id}/${effect}`);this.areas.delete(id);engine?.removeDepth?.(this.prefix+id);this.depths.delete(id);engine?.removeSource?.(this.prefix+id);this.pictures.delete(id);free(this.results.get(id)?.canvas);this.results.delete(id);}
   /** Release clips that are no longer on screen. */
   keep(ids){for(const id of [...this.pictures.keys()])if(!ids.has(id))this.forget(id);}
   dispose(){this.keep(new Set());free(this.canvas);free(this.copy);free(this.stencil);this.canvas=this.copy=this.stencil=null;}

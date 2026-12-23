@@ -2,12 +2,15 @@ import {hasMedia,validateMediaBlob,MEDIA_TOTAL_BYTES} from './local-media.mjs';
 import {createBlankProject, createLayer, getComp, parseProject, uid} from '../../Fluxiffects/src/core.mjs';
 
 import {tidyFrameRate,timecode,snapClip,isTimed} from './frame-time.mjs';
-import {trimEffects,normalizeClipEffects,describeClipEffects} from './effects.mjs';
+import {trimEffects,normalizeClipEffects,describeClipEffects,needsDepth} from './effects.mjs';
 import {normalizeOutlines} from './areas.mjs';
+import {normalizeDepths,DEPTH_LIMITS} from './depths.mjs';
 import {normalizeClipScene,describeScene} from './simulations.mjs';
 
 export {uid,tidyFrameRate,timecode};
 const clone = value => structuredClone(value);
+/** A copy to edit. Measured depth is large and never changed in place, so copies share it. */
+export const cloneProject = ({depths,...rest}) => ({...clone(rest),...(depths?{depths}:{})});
 const TYPES = ['video','image','audio','title','card','shape','adjustment','scene'];
 const validTrack = value => typeof value==='string'&&/^[VA](?:[1-9]|1[0-6])$/.test(value);
 export const trackOrder = track => track.startsWith('A')?100+Number(track.slice(1)):-Number(track.slice(1));
@@ -32,7 +35,7 @@ export function createProject() {
   ]};
 }
 export function validateProject(raw) {
-  if(!raw||typeof raw!=='object'||Array.isArray(raw)||raw.format!=='fluximiere'||![1,2,3,4,5].includes(raw.version))throw new Error('Choose a FluxVideo project.');
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)||raw.format!=='fluximiere'||![1,2,3,4,5,6].includes(raw.version))throw new Error('Choose a FluxVideo project.');
   const p={format:'fluximiere',version:raw.version,id:id(raw.id),name:str(raw.name,'Untitled sequence'),width:num(raw.width,1920,16,8192,'Width'),height:num(raw.height,1080,16,8192,'Height'),fps:num(raw.fps,30,1,120,'Frame rate'),duration:num(raw.duration,16,0.1,86400,'Duration'),background:color(raw.background,'#101019'),assets:[],clips:[]};
   if(!Array.isArray(raw.assets)||raw.assets.length>500||!Array.isArray(raw.clips)||raw.clips.length>2000)throw new Error('This project has too many assets or clips.');
   const seen=new Set();
@@ -49,8 +52,9 @@ export function validateProject(raw) {
     if(clips.has(out.id))throw new Error('Duplicate clip identifier.');clips.add(out.id);return Object.assign(out,normalizeClipEffects(c,c.type),normalizeClipScene(c,c.type));
   });
   const outlines=normalizeOutlines(raw.outlines,p.clips,p.assets);if(outlines.length)p.outlines=outlines;
-  // Earlier releases would drop effects, areas or simulations without a word. A higher version makes them refuse the file instead.
-  p.version=p.clips.some(c=>c.type==='scene')?5:p.clips.some(c=>c.fx?.effects.some(e=>e.area))?4:p.clips.some(c=>c.fx||c.type==='adjustment')?3:Math.min(raw.version,2);
+  const depths=normalizeDepths(raw.depths,p.clips,DEPTH_LIMITS.characters-outlines.reduce((n,o)=>n+o.frames.reduce((m,f)=>m+f.length,0),0));if(depths.length)p.depths=depths;
+  // Earlier releases would drop effects, areas, simulations or depth without a word. A higher version makes them refuse the file instead.
+  p.version=p.depths||p.clips.some(c=>c.fx?.effects.some(e=>needsDepth(e.effect)))?6:p.clips.some(c=>c.type==='scene')?5:p.clips.some(c=>c.fx?.effects.some(e=>e.area))?4:p.clips.some(c=>c.fx||c.type==='adjustment')?3:Math.min(raw.version,2);
   if(raw.tracks!==undefined){if(!Array.isArray(raw.tracks)||raw.tracks.length>32||raw.tracks.some(t=>!validTrack(t)))throw new Error('Invalid sequence tracks.');p.tracks=[...new Set(raw.tracks)];}
   validateLinks(p);
   if(raw.brief!==undefined)p.brief=str(raw.brief,'',6000);
@@ -146,7 +150,7 @@ export function planLinkedEdit(project,{clipId,operation,time,deltaFrames,source
 }
 
 export function splitClip(project, clipId, time, newId=uid()) {
-  const p=clone(project),index=p.clips.findIndex(c=>c.id===clipId),clip=p.clips[index];
+  const p=cloneProject(project),index=p.clips.findIndex(c=>c.id===clipId),clip=p.clips[index];
   if(!clip)throw new Error('Select a clip to split.');rejectLinked(clip);if(clip.locked)throw new Error('Unlock this clip before editing.');
   // A cut lives on the sequence frame grid; an off-grid playhead would start the right half a fraction before its first source frame.
   const snapped=Math.round(time*p.fps)/p.fps;if(snapped>clip.start+0.01&&snapped<clip.start+clip.duration-0.01)time=snapped;
@@ -384,7 +388,7 @@ const CLIP_PROPS=new Set(['name','start','duration','sourceIn','playbackRate','v
 const COMMAND_KEYS={updateClip:['type','clipId','properties'],deleteClip:['type','clipId'],splitClip:['type','clipId','time','newId'],duplicateClip:['type','clipId','start','newId'],addTitle:['type','id','properties'],updateSequence:['type','properties']};
 function properties(value,allowed){if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('Expected properties.');for(const key of Object.keys(value))if(!allowed.has(key))throw new Error(`AI cannot change ${key}.`);return value;}
 export function applyAICommands(project,commands,{selection=[],scope='composition'}={}){
-  if(!Array.isArray(commands)||commands.length>40)throw new Error('Expected at most 40 editing commands.');let p=clone(project);const selected=new Set(selection);
+  if(!Array.isArray(commands)||commands.length>40)throw new Error('Expected at most 40 editing commands.');let p=cloneProject(project);const selected=new Set(selection);
   const editable=clipId=>{const clip=p.clips.find(c=>c.id===clipId);if(!clip)throw new Error('The requested clip no longer exists.');if(clip.locked)throw new Error('AI cannot edit locked clips.');if(scope==='selection'&&!selected.has(clipId))throw new Error('AI can only edit the selected clips.');return clip;};
   const timed=new Set();
   for(const command of commands){if(!command||typeof command!=='object'||Array.isArray(command))throw new Error('Invalid editing command.');const allowed=Object.hasOwn(COMMAND_KEYS,command.type)?COMMAND_KEYS[command.type]:null;if(!allowed)throw new Error(`Unsupported AI command: ${command.type}`);for(const key of Object.keys(command))if(!allowed.includes(key))throw new Error(`Unsupported ${command.type} command field: ${key}`);
