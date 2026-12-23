@@ -13,6 +13,7 @@ const sha=value=>createHash('sha256').update(value).digest('hex');
 const canonical=value=>Array.isArray(value)?value.map(canonical):plain(value)?Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])])):value;
 const usd=micros=>micros===null?null:micros/1e6;
 const refuse=(message,status,outcome)=>Object.assign(new LabError(message,status),{outcome});
+const operationOf=method=>({editImage:'edit',plan:'plan'})[method]||'generate';
 const gatewayName=result=>result.routing?.gateway||(result.gateway==='cloudflare'?'Cloudflare AI Gateway':'Vercel AI Gateway');
 
 /** A person's approval is recorded only when the browser reported a believable moment. */
@@ -75,15 +76,15 @@ export function withJobs(lab,{store,now=()=>Date.now(),hosted=false,durable=true
    const db=await opened(),known=await guarded(()=>current(db,owner,id));if(known)return replay(known,fingerprint);
    const approvedAt=approvalTime(envelope?.approvedAt,now());let claiming,refusal,existing,model;
    const beforeSubmit=details=>claiming=(async()=>{
-    model=details.model;const request=details.request,estimate=estimateCost({...request,kind:kind||request.kind},model),{prompt,model:requested,kind:_kind,requestId:_id,expectedConnectionScope:_scope,...settings}=request;
-    const record={app,kind:kind||request.kind,operation:method==='editImage'?'edit':'generate',model:{requested},prompt,settings,createdAt:new Date(now()).toISOString(),cost:{basis:estimate.basis},...(approvedAt?{approval:{kind:'person',at:approvedAt,scope:'one-request'}}:{}),...(input.referenceImage?{sourceSha256:sha(input.referenceImage)}:{})};
+    model=details.model;const request=details.request,estimate=estimateCost({...request,kind:kind||request.kind,...(details.sent?{prompt:details.sent}:{})},model),{prompt,model:requested,kind:_kind,image:_image,requestId:_id,expectedConnectionScope:_scope,...settings}=request;
+    const record={app,kind:kind||request.kind,operation:operationOf(method),model:{requested},prompt,settings,createdAt:new Date(now()).toISOString(),cost:{basis:estimate.basis},...(approvedAt?{approval:{kind:'person',at:approvedAt,scope:'one-request'}}:{}),...(input.referenceImage||input.image?{sourceSha256:sha(input.referenceImage||input.image)}:{})};
     let claim;try{claim=await db.claim({owner,id,fingerprint,record,micros:Math.ceil(estimate.usd*1e6),now:now()});}catch{throw refusal=refuse('This request could not be recorded. Nothing was sent.',503,'rejected');}
     if(claim.existing){existing=claim.existing;throw refusal=refuse('This request was already sent.',409,'uncertain');}
     if(claim.blocked)throw refusal=refuseLimit(claim,estimate);
     task.submitted=true;
    })();
    let result;
-   try{result=await lab[method](input,{connection,signal:controller.signal,beforeSubmit,approvedAt});}
+   try{result=await (options.call?options.call(input,{connection,signal:controller.signal,beforeSubmit,approvedAt}):lab[method](input,{connection,signal:controller.signal,beforeSubmit,approvedAt}));}
    catch(error){
     await claiming?.catch(()=>{});if(existing)return replay(existing,fingerprint);if(refusal)throw refusal;
     const failure=error instanceof Error?error:new LabError('The AI request failed.',502);
@@ -94,9 +95,9 @@ export function withJobs(lab,{store,now=()=>Date.now(),hosted=false,durable=true
    const time=now(),completedAt=new Date(time).toISOString(),expires=time+RESULT_TTL;
    if(method==='startVideo'){if(!await saved(db,{owner,id,state:'running',record:{resultUntil:new Date(expires).toISOString()},result,expires}))result={...result,warnings:[...(result.warnings||[]),'This video job could not be saved in your history. Keep this page open until it finishes.']};return result;}
    const gateway=gatewayName(result),provider=result.routing?.provider||result.provider||result.model.split('/')[0],used=result.kind==='text'&&!result.routing?.attempts?.some(item=>item.outcome!=='completed')?usageCost(result.usage,model):undefined;
-   result={...result,aiRecord:recordOf({model:result.model,provider,gateway,operation:method==='editImage'?'edit':'generate',createdAt:completedAt,requestId:id,approvedAt})};
+   result={...result,aiRecord:recordOf({model:result.model,provider,gateway,operation:operationOf(method),createdAt:completedAt,requestId:id,approvedAt})};
    if(markResult)try{result=await markResult(result);}catch{result={...result,credentials:{version:1,status:'unmarked',reason:'failed'}};}
-   const record={model:{requested:input.model,used:result.model},provider,gateway,completedAt,resultUntil:new Date(expires).toISOString(),outputs:outputsOf(result),...(result.credentials?{credentials:result.credentials}:{}),...(used===undefined?{}:{cost:{basis:'usage'}})};
+   const record={model:{requested:input.model||result.model,used:result.model},provider,gateway,completedAt,resultUntil:new Date(expires).toISOString(),outputs:outputsOf(result),...(result.credentials?{credentials:result.credentials}:{}),...(used===undefined?{}:{cost:{basis:'usage'}})};
    if(!await saved(db,{owner,id,state:'completed',record,result,expires,...(used===undefined?{}:{micros:Math.round(used*1e6)})}))result={...result,warnings:[...(result.warnings||[]),'This result could not be saved in your job history. Download it before leaving.']};
    return result;
   }
@@ -134,7 +135,12 @@ export function withJobs(lab,{store,now=()=>Date.now(),hosted=false,durable=true
  };
  const info={durable,storage:!durable?'temporary':hosted?'database':'computer'};
  function ownersOf(connection){return[...new Set([ownerOf(connection),ownerOf(connection,'music')])];}
- return{...lab,jobs,
+ /** Record and limit an editor's own planner. It must announce its model and full prompt through beforeSubmit. */
+ const plan=(body,{plan:ask,...options}={})=>run('plan','text',body,{...options,call:async(input,given)=>{
+  let sent;const answer=await ask(input,{...given,beforeSubmit:async({model:id,prompt,maxOutputTokens})=>{const {models}=await lab.models({signal:given.signal});sent=id;await given.beforeSubmit({request:{kind:'text',model:id,prompt:String(input.intent||'').slice(0,2000),maxOutputTokens},sent:prompt,model:models.find(item=>item.id===id)});}});
+  return{...answer,kind:'text',model:answer.routing?.model||sent};
+ }});
+ return{...lab,jobs,plan,
   musicStatus:async connection=>{const {duplicateProtectionHours:_hours,...status}=await lab.musicStatus(connection);return durable?{...status,duplicateProtection:'durable'}:await lab.musicStatus(connection);},
   generate:(body,options)=>run('generate',undefined,body,options),editImage:(body,options)=>run('editImage','image',body,options),
   generateAudio:(body,options)=>run('generateAudio','audio',body,options),generateMusic:(body,options)=>run('generateMusic','music',body,options),startVideo:(body,options)=>run('startVideo','video',body,options),

@@ -20,7 +20,7 @@ export function effectsSupport(){const {supported,reason=''}=ready();return{supp
 function supported(){const fx=ready();if(!fx.supported)throw Error(`Effects cannot be drawn here. ${fx.reason}`);return fx;}
 // Hands the layer's picture to the graphics card when it changed.
 function placePicture(fx,layer,{size,picture}){
-  const key={src:layer.src,width:layer.width,height:layer.height,size,fill:layer.fill,paint:layer.paint??null,levels:layer.levels??null,curves:layer.curves??null},limit=Math.min(1,fx.maxTexture/Math.max(size.width,size.height));
+  const key={src:layer.src,width:layer.width,height:layer.height,size,fill:layer.fill,paint:layer.paint??null,levels:layer.levels??null,curves:layer.curves??null,repairs:layer.repairs??null},limit=Math.min(1,fx.maxTexture/Math.max(size.width,size.height));
   let known=pictures.get(layer.id);
   if(!known||!fx.hasSource(layer.id)||!same(known.key,key)){
     const content=picture();let image=content;

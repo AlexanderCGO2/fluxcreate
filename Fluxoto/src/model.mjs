@@ -2,6 +2,7 @@ import {normalizePhotoPaint,hasPhotoPaint} from './photo-paint.mjs';
 import {normalizeCurves,hasActiveCurves} from './curves.mjs';
 import {normalizeLevels,hasActiveLevels} from './levels.mjs';
 import {normalizeMask} from './masks.mjs';
+import {normalizeRepairs,hasRepairs} from './repair.mjs';
 import {EFFECT_NAMES,normalizeStack,newEffect,hasActiveStack,describeEffect,definition} from '../../FluxFX/format.mjs';
 import {normalizeSuiteSource,suiteSourceSummary,suiteSourceBytes,validateSuitePreview,SUITE_SOURCE_LIMITS} from '../../FluxCreate/shared/suite-source.mjs';
 import { createBlankProject, createLayer, parseProject, evaluateLayer } from '../../Fluxiffects/src/core.mjs';
@@ -34,16 +35,17 @@ function normalizeLayer(raw) {
   if(raw.paint!=null){layer.paint=normalizePhotoPaint(raw.paint);if(layer.type!=='image')fail('Paint edits are supported on photo image layers only.');}
   if(raw.curves!=null){layer.curves=normalizeCurves(raw.curves);if(layer.type!=='image')fail('Curves are supported on photo image layers only.');}
   if(raw.fx!=null){const fx=normalizeStack(raw.fx);if(fx&&layer.type!=='image')fail('Effect stacks are supported on photo image layers only.');if(fx)layer.fx=fx;}
+  if(raw.repairs!=null){const repairs=normalizeRepairs(raw.repairs);if(repairs&&layer.type!=='image')fail('Repairs are supported on photo image layers only.');if(repairs)layer.repairs=repairs;}
   if(raw.suiteSource!==undefined&&raw.suiteSource!==null){if(layer.type!=='image')fail('Embedded objects require an image layer.');layer.suiteSource=normalizeSuiteSource(raw.suiteSource);validateSuitePreview(layer.src);}
   return layer;
 }
 
 export function validateProject(raw) {
-  obj(raw);if(raw.format!=='fluxoto-project'||![1,2].includes(raw.version))fail('Choose a FluxFoto project or compatible FluxCreate file.');
+  obj(raw);if(raw.format!=='fluxoto-project'||![1,2,3].includes(raw.version))fail('Choose a FluxFoto project or compatible FluxCreate file.');
   const layers=list(raw.layers,[],400).map(normalizeLayer),seen=new Set();for(const l of layers){if(seen.has(l.id))fail('Duplicate layer ids.');seen.add(l.id);}
   if(layers.reduce((sum,l)=>sum+suiteSourceBytes(l.suiteSource),0)>SUITE_SOURCE_LIMITS.projectBytes)fail('Embedded source documents in one canvas must total at most 32 MiB.');
-  // Version 2 only marks projects that hold effect stacks, so every other file still opens in older copies.
-  return {format:'fluxoto-project',version:layers.some(l=>l.fx)?2:1,id:str(raw.id,uid(),100),name:str(raw.name,'Untitled canvas',240),width:num(raw.width,1200,1,8192),height:num(raw.height,1500,1,8192),background:color(raw.background,'#f4efe6'),layers};
+  // Version 2 marks effect stacks and version 3 marks repairs, so every other file still opens in older copies.
+  return {format:'fluxoto-project',version:layers.some(l=>l.repairs)?3:layers.some(l=>l.fx)?2:1,id:str(raw.id,uid(),100),name:str(raw.name,'Untitled canvas',240),width:num(raw.width,1200,1,8192),height:num(raw.height,1500,1,8192),background:color(raw.background,'#f4efe6'),layers};
 }
 
 export function createDemoProject() {
@@ -78,6 +80,7 @@ export function toMotion(raw) {
   });
   if(project.layers.some(l=>l.eraser))motion.warnings=['Eraser strokes stay editable in FluxFoto native projects. Export a PNG to preserve their composite appearance in other apps.'];
   if(project.layers.some(l=>hasActiveLevels(l.levels)))motion.warnings=[...(motion.warnings||[]),'Levels remain editable in FluxFoto. Use the rendered portable export to preserve their appearance in other apps.'];
+  if(project.layers.some(hasRepairs))motion.warnings=[...(motion.warnings||[]),'Repairs stay separate from the photo in FluxFoto. Use the rendered portable export, or what was removed will be visible again in other apps.'];
   if(project.layers.some(l=>hasPhotoPaint(l.paint)))motion.warnings=[...(motion.warnings||[]),'Photo paint remains editable in FluxFoto. Use the rendered portable export to preserve paint and erase appearance in other apps.'];
   if(project.layers.some(l=>hasActiveCurves(l.curves)))motion.warnings=[...(motion.warnings||[]),'Curves remain editable in FluxFoto. Use the rendered portable export to preserve their appearance in other apps.'];
   if(project.layers.some(l=>hasActiveStack(l.fx)))motion.warnings=[...(motion.warnings||[]),'Effect stacks remain editable in FluxFoto. Use the rendered portable export to preserve their appearance in other apps.'];
@@ -122,6 +125,6 @@ export function applyAICommands(raw,commands,{selection=[],scope='composition'}=
   return validateProject(project);
 }
 export function getAIContext(raw,{selection=[],scope='composition'}={}) {
-  const p=validateProject(raw);return {name:p.name,width:p.width,height:p.height,background:p.background,layers:p.layers.filter(l=>scope!=='selection'||selection.includes(l.id)).map(l=>({...Object.fromEntries(Object.entries(l).filter(([key])=>!['src','points','mask','paint','suiteSource','fx'].includes(key))),...(l.fx?{effects:l.fx.effects.map(e=>({effect:e.effect,on:e.enabled,summary:describeEffect(e),opacity:e.opacity,masked:!!e.mask})),depth:!!l.fx.depth}:{}),...(l.suiteSource?{suiteSource:suiteSourceSummary(l.suiteSource)}:{})}))};
+  const p=validateProject(raw);return {name:p.name,width:p.width,height:p.height,background:p.background,layers:p.layers.filter(l=>scope!=='selection'||selection.includes(l.id)).map(l=>({...Object.fromEntries(Object.entries(l).filter(([key])=>!['src','points','mask','paint','suiteSource','fx','repairs'].includes(key))),...(l.fx?{effects:l.fx.effects.map(e=>({effect:e.effect,on:e.enabled,summary:describeEffect(e),opacity:e.opacity,masked:!!e.mask})),depth:!!l.fx.depth}:{}),...(l.suiteSource?{suiteSource:suiteSourceSummary(l.suiteSource)}:{})}))};
 }
 export const AI_SPEC={app:'FluxFoto',description:'A layered image and graphic design editor. Coordinates are top-left pixels; layers are ordered topmost first. Keep compositions attractive and editable. Do not invent photo assets.',commands:[{type:'updateLayer',id:'existing-layer-id',values:{x:100,fill:'#316ee8'}},{type:'addLayer',layer:{type:'text',name:'Headline',text:'Create something beautiful',x:80,y:100,width:900,height:180,fontSize:80,fill:'#203c32'}},{type:'deleteLayer',id:'existing-layer-id'},{type:'duplicateLayer',id:'existing-layer-id'},{type:'addEffect',id:'existing-photo-layer-id',effect:'glow',settings:{amount:30},opacity:1,note:'Softens the lamps'},{type:'updateCanvas',values:{background:'#f5f2e9',width:1200,height:1500}}],editableProperties:EDITABLE,limits:'Maximum 32 commands. No unlocking, media sources, code, or network. Selection scope edits only selected unlocked existing layers. Levels are for image layers only: {enabled:true,black:0,white:255,gamma:1}, black and white 0–255 with black below white, gamma 0.1–10. Optional outputBlack/outputWhite are 0–255, outputBlack <= outputWhite. Optional channels:{red:{black,white,gamma,outputBlack,outputWhite},green:{...},blue:{...}} use the same bounds/defaults. Combined RGB input/gamma/output is applied before channel input/gamma/output. Levels alter RGB, not alpha; source pixels are not included in this context. addEffect appends one reversible effect to an unlocked photo layer, applied after the ones already there; note says why in a few words. depth-blur and depth-haze only show on photos whose context says depth:true, and you cannot add a depth map. living-light works on any photo. Effect settings (minimum to maximum, neutral): '+AI_EFFECTS.map(name=>{const def=definition(name);return name+' {'+(name==='curves'?'curves:{rgb,red,green,blue}, each a list of [input,output] points from 0 to 1 that starts at input 0 and ends at input 1':Object.entries(def.numbers).map(([k,s])=>`${k} ${s.min} to ${s.max}, ${s.neutral}`).join('; '))+'}';}).join(' ')};

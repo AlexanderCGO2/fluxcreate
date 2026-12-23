@@ -15,9 +15,9 @@ function brushOver(alpha,strokes,w,h){
   const {data}=x.getImageData(0,0,w,h),out=new Uint8Array(w*h);for(let i=0;i<out.length;i++)out[i]=data[i*4+3];c.width=c.height=1;return out;
 }
 // The model proposes an area. The person clicks, sizes, brushes and decides.
-export function SmartSelect({layer,scale,toCanvas,selection,brushSize,barPlace,onBrushSize,onSelection,onDone,onError}){
+export function SmartSelect({layer,scale,toCanvas,selection,brushSize,barPlace,onBrushSize,startWith='click',onSelection,onDone,onError}){
   const photo=layer?.type==='image'&&!!layer.src,models=useModels(onError);
-  const [how,setHow]=useState('click'),[keep,setKeep]=useState(true),[busy,setBusy]=useState(''),[steps,setSteps]=useState([emptyStep()]),[drag,setDrag]=useState(null);
+  const [how,setHow]=useState(startWith),[keep,setKeep]=useState(true),[busy,setBusy]=useState(''),[steps,setSteps]=useState([emptyStep()]),[drag,setDrag]=useState(null);
   const held=useRef(null),token=useRef(0),stepsRef=useRef(steps),dragRef=useRef(null);const step=steps.at(-1);
   const show=list=>{stepsRef.current=list;setSteps(list);};
   const matrix=useMemo(()=>held.current&&layer?layerMatrix(layer,held.current.width,held.current.height):null,[layer,steps]);
@@ -33,9 +33,9 @@ export function SmartSelect({layer,scale,toCanvas,selection,brushSize,barPlace,o
   const push=(next,h)=>{const settled=objectAlpha(next,h.width,h.height),alpha=brushOver(settled,next.strokes,h.width,h.height),done={...next,settled,alpha};show([...stepsRef.current.slice(1-STEP_LIMIT),done]);emit(alpha,h);};
   useEffect(()=>{token.current++;setBusy('');if(held.current){held.current.canvas.width=held.current.canvas.height=1;held.current=null;}show([emptyStep()]);if(!photo)return;
     try{picture();}catch(e){onError(e.message);return;}
-    models.withModel('select',()=>work('Studying the photo…',look));
+    if(how!=='brush')models.withModel('select',()=>work('Studying the photo…',look));
     return()=>{token.current++;};
-  },[layer?.id,layer?.src,layer?.paint,layer?.levels,layer?.curves,layer?.width,layer?.height]);
+  },[layer?.id,layer?.src,layer?.paint,layer?.levels,layer?.curves,layer?.repairs,layer?.width,layer?.height]);
 
   const choose=plan=>{if(!plan){onError('Click what you want to keep first.');return;}
     models.withModel('select',()=>work('Selecting…',async(h,current)=>{await look(h);const {previous,...rest}=plan,found=await ai.ask('select',{key:h.key,points:plan.points,box:plan.box,previous});if(!current())return;push({...rest,guesses:found.guesses,guess:found.best,scores:found.guesses[found.best],strokes:stepsRef.current.at(-1).strokes},h);}));};

@@ -62,14 +62,14 @@ The shared helper captures document/selection revision, shows the current object
 
 | Editor | Implemented helper actions |
 |---|---|
-| FluxFoto | Edit/explain, reviewed text/image insertion, reference edit of a selected photo source |
+| FluxFoto | Its own direction bar instead of the floating helper: edit/explain, new picture, Clean Repair inside a mask, video from a photo |
 | FluxMotion | Edit/explain, reviewed text/image insertion, reference edit of a selected embedded image layer |
 | FluxEffects | Edit/explain, reviewed text and image-plane insertion, reference edit of a selected studio-plane preview |
 | Flux3D | Validated editable proposals and explanation |
 
-Editor routes expose `fluxcreate_edit` and, when the service supports it, `fluxlab_image_edit`. The latter accepts `{model,prompt,referenceImage}` with one PNG/JPEG/WebP data URL and calls Gateway `/v1/images/edits`. An explicit documented adapter and image-input catalog metadata are both required. Results are header-validated and decoded before comparison/insertion as a separate copy. FluxEffects retains its 48-character text-node limit. Masks, guaranteed region preservation, fixed upscale factors and actual AI upscaling are not supported. Paid provider/account output has not been smoke-tested.
+Editor routes expose `fluxcreate_edit` and, when the service supports it, `fluxlab_image_edit`. The latter accepts `{model,prompt,referenceImage,mask?}` with one PNG/JPEG/WebP data URL and calls Gateway `/v1/images/edits`. `mask` is a PNG of the same size whose transparent pixels mark what to change; it is accepted only for adapters documented to take one. An explicit documented adapter and a live catalog entry with image output are both required. Results are header-validated and decoded before comparison/insertion as a separate copy. FluxEffects retains its 48-character text-node limit. A mask is a request to the model, not a guarantee: FluxFoto keeps the pixels outside it itself. Fixed upscale factors and actual AI upscaling are not supported. Paid provider/account output has not been smoke-tested.
 
-Non-catalog MCP tool calls carry a UUID in `_meta["fluxcreate/requestId"]`. A bounded, connection-scoped process ledger reuses identical in-flight/completed requests and retains uncertain failures; it rejects reuse with changed arguments. The helper never automatically retries paid work. Behind it, every generation is written to the job record described under [Jobs, limits and history](#jobs-limits-and-history), which survives a restart. Editor planning calls (`fluxcreate_edit`) have only the 30-minute process ledger. Cancellation cannot guarantee provider cancellation or refunds. See [the complete helper evidence and limits](../FluxCreate/docs/FLOATING-AI-IMPLEMENTATION.md).
+Non-catalog MCP tool calls carry a UUID in `_meta["fluxcreate/requestId"]`. A bounded, connection-scoped process ledger reuses identical in-flight/completed requests and retains uncertain failures; it rejects reuse with changed arguments. The helper never automatically retries paid work. Behind it, every generation is written to the job record described under [Jobs, limits and history](#jobs-limits-and-history), which survives a restart. Editor planning calls (`fluxcreate_edit`) made through the shared planner are recorded there too; other planners have only the 30-minute process ledger. `_meta["fluxcreate/approvedAt"]` carries the time the person approved the request into the record, and a failed call returns `_meta["fluxcreate/outcome"]` when it is known whether the provider was reached. Cancellation cannot guarantee provider cancellation or refunds. See [the complete helper evidence and limits](../FluxCreate/docs/FLOATING-AI-IMPLEMENTATION.md).
 
 ## Verification
 
@@ -90,7 +90,8 @@ Completed video is downloaded through a bounded same-origin stream, validated by
 
 HTTP additions (prefix with `/api/fluxlab` when hosted):
 
-- `POST /api/video/start`: `{kind:'video',model,prompt,requestId,duration?,aspectRatio?}` → `{status:'pending',ticket,...}`.
+- `POST /api/video/start`: `{kind:'video',model,prompt,requestId,duration?,aspectRatio?,image?}` → `{status:'pending',ticket,...}`.
+  `image` is an optional JPEG or PNG data URL of at most 240,000 characters, sent as the first frame to models that support image-to-video. FluxFoto uses it; the FluxLab studio itself still starts from text.
 - `POST /api/video/status`: `{ticket}` → pending, error, or completed with a video result and compact signed content ticket.
 - `GET /api/video/content?ticket=...`: bounded MP4/WebM stream. The server accepts signed provider job references, never an arbitrary client URL; public HTTPS/DNS checks apply to provider media downloads.
 - `POST /api/audio/generate`: `{kind:'audio',model,prompt,voice?,outputFormat?}` → audio result with a validated MP3/WAV data URI. Browser decoding precedes Blob storage.
@@ -137,7 +138,7 @@ Every text, image, speech, music and video request made in FluxLab or through th
 - **Limits.** Defaults are $5 for one request, $10 in any 24 hours and $50 in any 30 days. A request over a limit is refused with status 402 and nothing is sent. Change limits under **Spending**. The MCP tools cannot change them.
 - **Costs are estimates.** They use the prices in the live catalog, and token counts for finished text. A model without a published price counts as $0.10 (text), $0.25 (image, speech), or $5 (video). Refused requests cost nothing; uncertain and failed ones stay counted. The provider's bill is authoritative.
 - **Storage.** Local servers use SQLite at `FluxCreate/.data/ai-jobs.sqlite`, or the path in `FLUXCREATE_JOBS_FILE`. Set `FLUXCREATE_DATABASE_URL` for Postgres. A hosted deployment without it keeps records only in the memory of one server instance, and the Spending page says so. Prompts stay in the history; results are readable for seven days.
-- **Not covered.** Editor planning (`/ai/plan`, FluxEffects plans, the music-video director, AutoEdit) and FluxAgents runs are neither recorded nor limited here.
+- **Not covered.** Editor planning outside the shared MCP planner (the older `/ai/plan` route, FluxEffects plans, the music-video director, AutoEdit) and FluxAgents runs are neither recorded nor limited here.
 
 Routes: `GET /api/jobs?limit=&before=`, `POST /api/jobs/status` `{id}`, `POST /api/jobs/cancel` `{id}`, `GET /api/spending`, `POST /api/spending` `{perRequestUsd,dayUsd,monthUsd}` with `null` for no limit. Generation bodies accept `job:{id,approvedAt}`.
 
