@@ -1,7 +1,9 @@
 import {hasMedia,validateMediaBlob,MEDIA_TOTAL_BYTES} from './local-media.mjs';
 import {createBlankProject, createLayer, getComp, parseProject, uid} from '../../Fluxiffects/src/core.mjs';
 
-export {uid};
+import {tidyFrameRate,timecode,snapClip} from './frame-time.mjs';
+
+export {uid,tidyFrameRate,timecode};
 const clone = value => structuredClone(value);
 const TYPES = ['video','image','audio','title','card','shape'];
 const validTrack = value => typeof value==='string'&&/^[VA](?:[1-9]|1[0-6])$/.test(value);
@@ -147,8 +149,6 @@ export function splitClip(project, clipId, time, newId=uid()) {
   p.clips.splice(index,1,{...clip,duration:leftLength,fadeIn:Math.min(clip.fadeIn,leftLength),fadeOut:0},{...clip,id:newId,name:`${clip.name} · B`,start:time,duration:rightLength,sourceIn:clip.sourceIn+leftLength*clip.playbackRate,fadeIn:0,fadeOut:Math.min(clip.fadeOut,rightLength)});
   return validateProject(p);
 }
-/** Round a measured frame rate to a stable value: whole rates stay whole, NTSC-style rates keep three decimals. */
-export function tidyFrameRate(fps){if(!Number.isFinite(fps)||fps<1||fps>120)return 0;const whole=Math.round(fps);return Math.abs(fps-whole)<.01?whole:Math.round(fps*1000)/1000;}
 /** The frame size and rate a sequence should take to show this footage unscaled; null when the source does not say. */
 export function footageFormat(asset){
   if(!asset||asset.type!=='video'||!(asset.width>=16)||!(asset.height>=16))return null;
@@ -156,7 +156,9 @@ export function footageFormat(asset){
 }
 /** Change frame size and/or rate. Clip geometry scales with the frame; clip times stay in seconds. */
 export function setSequenceFormat(project,{width,height,fps}={}){
-  const p=validateProject(project),next={width:width??p.width,height:height??p.height,fps:fps??p.fps};
+  const p=validateProject(project),next={width:width??p.width,height:height??p.height,fps:fps===undefined?p.fps:tidyFrameRate(fps)||fps};
+  // Projects saved with a rounded NTSC rate keep it: their cuts sit on that grid.
+  if(Math.abs(next.fps-p.fps)<.001)next.fps=p.fps;
   for(const key of ['width','height'])if(!Number.isInteger(next[key])||next[key]<16||next[key]>8192)throw Error('Choose a frame width and height between 16 and 8192 pixels.');
   if(!Number.isFinite(next.fps)||next.fps<1||next.fps>120)throw Error('Choose a frame rate between 1 and 120 frames per second.');
   const sx=next.width/p.width,sy=next.height/p.height;
@@ -341,7 +343,6 @@ export function fromMotion(input) {
   if(p.assets.some(a=>a.missing))warnings.push('Some media sources need to be relinked locally.');
   return {project:validateProject(p),warnings:[...new Set(warnings)]};
 }
-export function timecode(seconds,fps=30){const frame=Math.max(0,Math.round(seconds*Math.round(fps))),f=Math.round(fps),s=Math.floor(frame/f);return [Math.floor(s/3600),Math.floor(s/60)%60,s%60,frame%f].map(v=>String(v).padStart(2,'0')).join(':');}
 export function exportEDL(project){
   const p=validateProject(project),clips=p.clips.filter(c=>c.track==='V1').sort((a,b)=>a.start-b.start),warnings=[];
   if(p.clips.some(c=>c.linkId))warnings.push('Picture/sound links are not retained in EDL. Keep the native FluxVideo project.');
@@ -358,7 +359,7 @@ export function importEDL(text,fps=30){
   if(text.length>1000000)throw new Error('EDL is too large.');if(/DROP FRAME/i.test(text)&&!/NON-DROP FRAME/i.test(text))throw new Error('Drop-frame EDL import is not supported yet.');
   const declared=/\* FLUX FPS:\s*(\d+)/.exec(text);fps=declared?Number(declared[1]):fps;
   const p={...createProject(),id:uid(),name:/TITLE:\s*([^\r\n]+)/.exec(text)?.[1]??'Imported edit',fps,clips:[],assets:[],duration:1};
-  const lines=text.split(/\r?\n/);const read=t=>{const [h,m,s,f]=t.split(':').map(Number);if(m>59||s>59||f>=fps)throw new Error('Invalid EDL timecode.');return h*3600+m*60+s+f/fps;};
+  const lines=text.split(/\r?\n/),nominal=Math.round(fps);const read=t=>{const [h,m,s,f]=t.split(':').map(Number);if(m>59||s>59||f>=nominal)throw new Error('Invalid EDL timecode.');return ((h*3600+m*60+s)*nominal+f)/fps;};
   for(let i=0;i<lines.length;i++){
     if(!/^\d{3,}\s/.test(lines[i]))continue;
     const m=/^\d+\s+\S+\s+V\s+C\s+(\d\d:\d\d:\d\d:\d\d)\s+(\d\d:\d\d:\d\d:\d\d)\s+(\d\d:\d\d:\d\d:\d\d)\s+(\d\d:\d\d:\d\d:\d\d)\s*$/.exec(lines[i]);
@@ -376,15 +377,18 @@ function properties(value,allowed){if(!value||typeof value!=='object'||Array.isA
 export function applyAICommands(project,commands,{selection=[],scope='composition'}={}){
   if(!Array.isArray(commands)||commands.length>40)throw new Error('Expected at most 40 editing commands.');let p=clone(project);const selected=new Set(selection);
   const editable=clipId=>{const clip=p.clips.find(c=>c.id===clipId);if(!clip)throw new Error('The requested clip no longer exists.');if(clip.locked)throw new Error('AI cannot edit locked clips.');if(scope==='selection'&&!selected.has(clipId))throw new Error('AI can only edit the selected clips.');return clip;};
+  const timed=new Set();
   for(const command of commands){if(!command||typeof command!=='object'||Array.isArray(command))throw new Error('Invalid editing command.');const allowed=Object.hasOwn(COMMAND_KEYS,command.type)?COMMAND_KEYS[command.type]:null;if(!allowed)throw new Error(`Unsupported AI command: ${command.type}`);for(const key of Object.keys(command))if(!allowed.includes(key))throw new Error(`Unsupported ${command.type} command field: ${key}`);
-    if(command.type==='updateClip'){const c=editable(command.clipId),props=properties(command.properties,CLIP_PROPS);if(['start','duration','sourceIn','playbackRate'].some(k=>Object.hasOwn(props,k)))rejectLinked(c);Object.assign(c,props);}
+    if(command.type==='updateClip'){const c=editable(command.clipId),props=properties(command.properties,CLIP_PROPS);if(['start','duration','sourceIn','playbackRate'].some(k=>Object.hasOwn(props,k)))rejectLinked(c);Object.assign(c,props);if(Object.hasOwn(props,'start')||Object.hasOwn(props,'duration'))timed.add(c.id);}
     else if(command.type==='deleteClip'){rejectLinked(editable(command.clipId));p.clips=p.clips.filter(c=>c.id!==command.clipId);}
     else if(command.type==='splitClip'){rejectLinked(editable(command.clipId));const newId=command.newId??uid();p=splitClip(p,command.clipId,command.time,newId);if(scope==='selection')selected.add(newId);}
-    else if(command.type==='duplicateClip'){const c=editable(command.clipId);rejectLinked(c);const copy={...clone(c),id:command.newId??uid(),start:command.start??c.start+c.duration,name:`${c.name} copy`};p.clips.push(copy);selected.add(copy.id);}
-    else if(command.type==='addTitle'){if(scope==='selection')throw new Error('Switch to sequence scope to add a title.');const props=properties(command.properties,CLIP_PROPS);p.clips.push(makeClip('title',{...props,id:command.id??uid()}));}
+    else if(command.type==='duplicateClip'){const c=editable(command.clipId);rejectLinked(c);const copy={...clone(c),id:command.newId??uid(),start:command.start??c.start+c.duration,name:`${c.name} copy`};p.clips.push(copy);selected.add(copy.id);timed.add(copy.id);}
+    else if(command.type==='addTitle'){if(scope==='selection')throw new Error('Switch to sequence scope to add a title.');const props=properties(command.properties,CLIP_PROPS);const title=makeClip('title',{...props,id:command.id??uid()});p.clips.push(title);timed.add(title.id);}
     else if(command.type==='updateSequence'){if(scope==='selection')throw new Error('Switch to sequence scope to change the sequence.');Object.assign(p,properties(command.properties,new Set(['name','duration','background'])));}
     else throw new Error(`Unsupported AI command: ${command.type}`);
   }
+  // Check what was asked for first, then put the changed timing on whole frames.
+  p=validateProject(p);p.clips=p.clips.map(c=>timed.has(c.id)?snapClip(c,p.fps):c);
   return validateProject(p);
 }
 export function getAIContext(project,{selection=[],scope='composition'}={}){
