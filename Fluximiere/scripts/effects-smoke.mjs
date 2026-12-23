@@ -106,11 +106,14 @@ try{
   for(let i=0;i<7;i++)await page.keyboard.press('ArrowRight');
   const [difference,number]=await page.evaluate(async p=>{const m=await fxTest.settled();return [fxTest.compare(m,fxTest.pixels(await fxTest.still(p,7/30))).max,fxTest.number(fxTest.monitor())];},wide);assert.equal(number,7);assert.ok(difference<=1,`difference ${difference}`);
  });
- await check('playback with a copy moves forward through the right frames',async()=>{
-  await page.getByLabel('Playback quality').selectOption('quarter');await toStart();await page.evaluate(()=>fxTest.settled());
-  await page.locator('.play-button').click();const seen=await page.evaluate(async()=>{const seen=[];for(let i=0;i<8;i++){await new Promise(r=>setTimeout(r,100));seen.push(fxTest.number(fxTest.monitor()));}return seen;});await page.keyboard.press('Space');
-  seen.forEach((v,i)=>assert.ok(v<60&&(!i||v>=seen[i-1]),`${seen}`));assert.ok(seen.at(-1)>10,`${seen}`);await page.getByLabel('Playback quality').selectOption('auto');return `frames ${seen}`;
- });
+ await check('playback with a copy follows the timecode',async()=>{
+  // Slow motion leaves time for computers without a graphics card, where the first picture can take a second.
+  await open(validateProject({...wide,duration:8,clips:wide.clips.map(c=>({...c,duration:8,playbackRate:.25}))}));await page.getByText('Preview copy ready. Remove').waitFor();
+  await page.getByLabel('Playback quality').selectOption('quarter');await toStart();await page.evaluate(()=>fxTest.settled());await page.locator('.play-button').click();
+  const seen=await page.evaluate(async()=>{const seen=[],label=document.querySelector('.current-time');for(let i=0;i<20;i++){await new Promise(r=>setTimeout(r,200));const t=label.textContent.split(':').map(Number);seen.push([Math.floor((t[2]*30+t[3])/4),fxTest.number(fxTest.monitor())]);}return seen;});await page.keyboard.press('Space');
+  const list=seen.map(v=>v.join('/')).join(' '),moving=seen.slice(8);assert.ok(moving.at(-1)[1]>15,list);seen.forEach(([,v],i)=>assert.ok(!i||v>=seen[i-1][1],list));moving.forEach(([wanted,v])=>assert.ok(Math.abs(wanted-v)<=2,list));
+  await page.getByLabel('Playback quality').selectOption('auto');return `last ${moving.at(-1).join(' wanted, shown ')}`;
+ });;
  await check('a stored copy is found again after a reload',async()=>{
   await page.waitForFunction(()=>document.querySelector('.save-status').textContent==='Saved locally');await page.reload();await page.getByText('Preview copy ready. Remove').waitFor({timeout:15000});
  });

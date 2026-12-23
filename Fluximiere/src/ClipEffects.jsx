@@ -5,7 +5,7 @@ import {CURVE_NAMES,curveAt} from '../../FluxFX/curves.mjs';
 import {parseCube} from '../../FluxFX/lut.mjs';
 import {STARTER_LOOKS} from '../../FluxFX/looks.mjs';
 import {lookFromStack,readLooks,stackFromLook,writeLooks} from '../../Fluxoto/src/looks.mjs';
-import {effectTime,editSetting,keyframeAt,setKeyframe,removeKeyframe,stepKeyframe,valueAt,encodeLook,readLookFile} from './effects.mjs';
+import {effectTime,editSetting,keyframeAt,setKeyframe,removeKeyframe,stepKeyframe,valueAt,encodeLook,readLookFile,needsDepth} from './effects.mjs';
 import '../../Fluxoto/src/effects.css';
 import './effects.css';
 
@@ -68,7 +68,7 @@ export function ClipEffects({clip,time,fps,disabled,support,problem,onDraft,onCo
   const swap=(id,update)=>change(effects.map(e=>e.id===id?update(e):e));
   const add=name=>{const entry=newEffect(name);change([...effects,entry]);setOpen(entry.id);setAdding(false);addButton.current?.focus();};
   const shift=(from,to)=>{if(to<0||to>=effects.length||from===to)return;const list=[...effects],[entry]=list.splice(from,1);list.splice(to,0,entry);change(list);};
-  const applyLook=look=>{try{const next=stackFromLook(look);setOpen(null);change(next.effects,true);}catch(e){onError(e.message);}};
+  const applyLook=look=>{try{const next=stackFromLook(look).effects,usable=next.filter(e=>!needsDepth(e.effect));if(!usable.length)throw Error('This look only has depth effects, which FluxVideo cannot show yet.');setOpen(null);change(usable,true);if(usable.length<next.length)onError('Depth effects were left out, because FluxVideo cannot show them yet.');}catch(e){onError(e.message);}};
   const keepLooks=next=>{try{writeLooks(next);setLooks(next);return true;}catch(e){onError(e.message);return false;}};
   const saveLook=()=>{const name=lookName.trim();if(!name)return;if(keepLooks([lookFromStack(name,fx),...looks.filter(l=>l.name!==name)]))setLookName(null);};
   const openLooks=async file=>{if(!file)return;try{if(file.size>60*1024*1024)throw Error('This file is too large to be a look.');const found=readLookFile(await file.text(),file.name),names=new Set(found.looks.map(l=>l.name));
@@ -102,7 +102,7 @@ export function ClipEffects({clip,time,fps,disabled,support,problem,onDraft,onCo
       </li>;})}</ol>
     {effects.length>1&&<p className="fx-order">Applied from top to bottom.</p>}
     <button ref={addButton} type="button" className="fx-add" disabled={disabled} aria-expanded={adding} onClick={()=>setAdding(!adding)}>{adding?<X size={15}/>:<Plus size={15}/>}{adding?'Close':'Add effect'}</button>
-    {adding&&<div className="fx-menu" ref={menu} onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();setAdding(false);addButton.current?.focus();}}}>{EFFECT_GROUPS.map(g=><div key={g} role="group" aria-label={g}><span>{g}</span>{EFFECT_NAMES.filter(n=>definition(n).group===g).map(n=><button type="button" key={n} onClick={()=>add(n)}>{definition(n).label}</button>)}</div>)}</div>}
+    {adding&&<div className="fx-menu" ref={menu} onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();setAdding(false);addButton.current?.focus();}}}>{EFFECT_GROUPS.map(g=><div key={g} role="group" aria-label={g}><span>{g}</span>{EFFECT_NAMES.filter(n=>definition(n).group===g&&!needsDepth(n)).map(n=><button type="button" key={n} onClick={()=>add(n)}>{definition(n).label}</button>)}</div>)}</div>}
     <details className="fx-looks" open={effects.length?undefined:true}><summary>Looks</summary><p>A look replaces the stack. Undo brings yours back.</p>
       <div className="fx-look-list">{looks.map(l=><span key={'mine-'+l.name} className="fx-mine"><button type="button" disabled={disabled} onClick={()=>applyLook(l)}>{l.name}</button><button type="button" aria-label={`Forget look ${l.name}`} onClick={()=>keepLooks(looks.filter(x=>x!==l))}><X size={13}/></button></span>)}{STARTER_LOOKS.map(l=><button type="button" key={l.name} disabled={disabled} onClick={()=>applyLook(l)}>{l.name}</button>)}</div>
       <div className="fx-look-files"><button type="button" disabled={disabled} onClick={()=>lookFile.current.click()} title="Open a look file, or take the looks from a FluxFoto project"><FolderOpen size={14}/>Open a look or FluxFoto project</button><input ref={lookFile} hidden type="file" accept=".fluxlook,.fluxoto,.json" aria-label="Open look file" onChange={e=>{openLooks(e.target.files[0]);e.target.value='';}}/>

@@ -4,6 +4,8 @@ import {normalizeStack,settingsAt,hasActiveStack,newEffect,definition} from '../
 // Keyframe times count from the clip's own first picture. `fxOffset` is how much of that has been trimmed away,
 // so trims and splits never rewrite or lose a keyframe.
 const EPSILON=1e-6,LIMIT=86400;
+/** Depth belongs to one still picture, so these effects have nothing to work with on a timeline yet. */
+export const needsDepth=name=>definition(name)?.needs==='depth';
 export const canHaveEffects=clip=>!!clip&&clip.type!=='audio';
 /** Seconds on the keyframe clock of a clip. */
 export const effectTime=(clip,time)=>(clip.fxOffset??0)+(time-clip.start);
@@ -16,6 +18,7 @@ export function normalizeClipEffects(raw,type){
   if(type==='audio')throw Error('Effects belong on picture clips.');
   // Drawing a masked effect over the whole picture would be a wrong result, not a simplified one.
   if(fx.effects.some(e=>e.mask))throw Error('FluxVideo cannot show effects with a painted area yet. Remove the area in FluxFoto, or update FluxCreate.');
+  if(fx.depth||fx.effects.some(e=>needsDepth(e.effect)))throw Error('FluxVideo cannot show depth effects yet. Remove them in FluxFoto, or update FluxCreate.');
   const offset=raw.fxOffset??0;if(typeof offset!=='number'||!Number.isFinite(offset)||Math.abs(offset)>LIMIT)throw Error('Invalid effect timing.');
   if(offset>=0)return offset>EPSILON?{fx,fxOffset:offset}:{fx};
   // The clip was extended to before its first picture. Count from the new start, because keyframe times cannot be negative.
@@ -83,9 +86,10 @@ export function readLookFile(text,fileName=''){
 /** Give the photos of an opened FluxFoto project their effects back. */
 export function carryPhotoEffects(project,photo,warnings){
   const layers=new Map((photo?.layers??[]).filter(l=>l?.fx?.effects?.length).map(l=>[l.id,l.fx]));if(!layers.size)return {project,warnings};
-  let masked=false;
+  let masked=false,depth=false;
   const clips=project.clips.map(c=>{const fx=layers.get(c.id);if(!fx||c.type!=='image')return c;
     // An effect limited to one area would otherwise cover the whole picture.
-    const whole=fx.effects.filter(e=>!e.mask?.enabled).map(({mask,...e})=>e);if(whole.length<fx.effects.length)masked=true;return whole.length?{...c,fx:{version:fx.version,effects:whole}}:c;});
-  return {project:{...project,clips},warnings:[...warnings.filter(w=>!w.startsWith('Effect stacks remain editable in FluxFoto')),...(masked?['Effects limited to a painted area were left out. FluxVideo cannot show them yet. Keep the FluxFoto project.']:[])]};
+    const whole=fx.effects.filter(e=>!e.mask?.enabled&&!needsDepth(e.effect)).map(({mask,...e})=>e);if(fx.effects.some(e=>e.mask?.enabled))masked=true;
+    if(fx.effects.some(e=>needsDepth(e.effect)||(fx.depth&&e.effect==='living-light')))depth=true;return whole.length?{...c,fx:{version:fx.version,effects:whole}}:c;});
+  return {project:{...project,clips},warnings:[...warnings.filter(w=>!w.startsWith('Effect stacks remain editable in FluxFoto')),...(masked?['Effects limited to a painted area were left out. FluxVideo cannot show them yet. Keep the FluxFoto project.']:[]),...(depth?['Depth was left out, with the effects that need it. Living Light stays, without relief and shadows. Keep the FluxFoto project.']:[])]};
 }

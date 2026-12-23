@@ -4,6 +4,8 @@ import {newEffect,settingsAt} from '../../FluxFX/format.mjs';
 import {createProject,makeClip,validateProject,splitClip,planRippleEdit,planRollingEdit,planSlideEdit,planLinkClips,planLinkedEdit,toMotion,exportEDL,getAIContext,applyAICommands,setSequenceFormat} from '../src/model.mjs';
 import {dragClip} from '../src/frame-time.mjs';
 import {effectTime,stackAt,setKeyframe,removeKeyframe,editSetting,keyframeAt,stepKeyframe,valueAt,keyframeTimes,readLookFile,encodeLook,carryPhotoEffects,normalizeClipEffects} from '../src/effects.mjs';
+import {copySize,copiesToDrop} from '../src/preview-copies.mjs';
+import {QualityWatch,qualityFor} from '../src/preview-quality.mjs';
 
 const FPS=30,key=(time,value,ease='linear')=>({time,value,ease});
 const ramp=()=>({version:1,effects:[newEffect('exposure',{id:'e',settings:{stops:0},keyframes:{stops:[key(0,-3),key(3,3)]}})]});
@@ -89,4 +91,23 @@ test('exchange, EDL and the assistant say what they leave out, and never see loo
   assert.throws(()=>applyAICommands(p,[{type:'updateClip',clipId:'a',properties:{fx:null}}]),/cannot change fx/);
   assert.deepEqual(applyAICommands(p,[{type:'updateClip',clipId:'a',properties:{name:'n'}}]).clips[0].fx,p.clips[0].fx);
   assert.deepEqual(setSequenceFormat(p,{width:960,height:540}).clips[0].fx,p.clips[0].fx);
+});
+test('depth stays in FluxFoto, and the person is told',()=>{
+  const depth={src:'data:image/png;base64,AA==',width:2,height:2};
+  assert.throws(()=>validateProject({...createProject(),clips:[makeClip('card',{fx:{version:1,effects:[newEffect('depth-blur')]}})]}),/depth/);
+  assert.throws(()=>validateProject({...createProject(),clips:[makeClip('card',{fx:{version:1,effects:[newEffect('glow')],depth}})]}),/depth/);
+  const p={...createProject(),assets:[],clips:[makeClip('image',{id:'x'}),makeClip('image',{id:'y'})]};
+  const out=carryPhotoEffects(p,{layers:[{id:'x',fx:{version:1,effects:[newEffect('depth-haze'),newEffect('living-light')],depth}},{id:'y',fx:{version:1,effects:[newEffect('depth-blur')],depth}}]},[]);
+  assert.deepEqual(out.project.clips[0].fx.effects.map(e=>e.effect),['living-light']);assert.ok(!out.project.clips[1].fx);assert.equal(out.warnings.length,1);assert.match(out.warnings[0],/Depth/);validateProject(out.project);
+});
+test('automatic quality steps down only after a slow second',()=>{
+  const play=(watch,fps,seconds,from=0)=>{let changed=0;for(let i=0;i<=fps*seconds;i++)if(watch.saw(from+i,from*1000+i*1000/fps,30))changed++;return changed;};
+  const good=new QualityWatch();assert.equal(play(good,30,3),0);assert.equal(good.level,0);
+  const slow=new QualityWatch();assert.ok(play(slow,12,1.5)>0);assert.equal(slow.level,1);play(slow,12,5,10);assert.equal(slow.level,2);
+  assert.deepEqual(qualityFor('auto',0),{detail:1,copies:true});assert.deepEqual(qualityFor('full',2),{detail:1,copies:false});assert.deepEqual(qualityFor('quarter'),{detail:.25,copies:true});
+});
+test('preview copies keep the shape of the footage and make room by dropping the oldest',()=>{
+  assert.deepEqual(copySize({width:1920,height:1080}),{width:960,height:540});assert.deepEqual(copySize({width:1080,height:1920}),{width:540,height:960});assert.deepEqual(copySize({width:640,height:360}),{width:640,height:360});
+  const entries=[{key:'new',size:5,used:9},{key:'old',size:5,used:1},{key:'mid',size:5,used:5}];
+  assert.deepEqual(copiesToDrop(entries,20),[]);assert.deepEqual(copiesToDrop(entries,10),['old']);assert.deepEqual(copiesToDrop(entries,5),['old','mid']);
 });
