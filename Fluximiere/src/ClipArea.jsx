@@ -96,7 +96,7 @@ export function OutlineTools({clip,outline,project,monitor,bar,time,fps,disabled
     try{
       const text=outlineText(outline,here/rate+1e-4);if(!text)throw Error('Nothing is selected on this picture. Fix it here first.');
       stopped=await follow({ai,asset,fps:rate,from:here,indexes,scores:scoresFrom(text),signal,onFrame:(index,next)=>{frames.push(next);const done=frames.length;setRun({done,total:indexes.length,text:next,left:done>2?(performance.now()-began)/done*(indexes.length-done)/1000:null});onSeek(clamp(secondsOf(index),from,to));}});
-    }catch(e){if(!signal.aborted)onError(e.cancelled?'AI was turned off, so following stopped. The pictures up to there are kept.':e.message);}
+    }catch(e){if(!signal.aborted)onError(e.message);}
     finally{control.current=null;setRun(null);}
     if(frames.length){const list=direction>0?frames:[...frames].reverse();onFrames(outline.id,direction>0?here+1:here-frames.length,list);}
     if(stopped)onError(stopped);
