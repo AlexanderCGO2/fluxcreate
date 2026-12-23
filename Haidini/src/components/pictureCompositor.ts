@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import type {Picture} from '../engine/picture.ts';
 import {VolumeDepth,visibleVolumes} from './volumeDepth.ts';
 export type PictureTextures={source?:THREE.Texture;mask?:THREE.Texture;depth?:THREE.Texture};
+/** Masks, depth maps and pictures are read as plain values, without colour conversion. */
+export function pictureTexture(image:HTMLCanvasElement|HTMLVideoElement){const texture=new THREE.Texture(image);texture.colorSpace=THREE.NoColorSpace;texture.generateMipmaps=false;texture.minFilter=texture.magFilter=THREE.LinearFilter;texture.needsUpdate=true;return texture;}
 const fullscreen='varying vec2 at;void main(){at=uv;gl_Position=vec4(position.xy,0.,1.);}';
 /** Light adds colour without covering what is behind it, so it must not add alpha. Opaque output is unchanged. */
 export function keepLightTransparent(root:THREE.Object3D){root.traverse(o=>{if(!(o instanceof THREE.Mesh))return;for(const m of Array.isArray(o.material)?o.material:[o.material])if(m.blending===THREE.AdditiveBlending){m.blending=THREE.CustomBlending;m.blendEquation=THREE.AddEquation;m.blendSrc=THREE.SrcAlphaFactor;m.blendDst=THREE.OneFactor;m.blendSrcAlpha=THREE.ZeroFactor;m.blendDstAlpha=THREE.OneFactor;}});}
@@ -32,7 +34,7 @@ void main(){vec4 layer=texture2D(whole,at);if(masked)layer=mix(layer,texture2D(f
  private renderer:THREE.WebGLRenderer;private volumeDepth=new VolumeDepth();
  constructor(renderer:THREE.WebGLRenderer){this.renderer=renderer;for(const [scene,material] of [[this.depthScene,this.depth],[this.blendScene,this.blend]] as const){const mesh=new THREE.Mesh(this.quad,material);mesh.frustumCulled=false;scene.add(mesh);}}
  private texture(old:THREE.FramebufferTexture|undefined,size:THREE.Vector2){if(old&&old.image.width===size.x&&old.image.height===size.y)return old;old?.dispose();const next=new THREE.FramebufferTexture(size.x,size.y);next.format=THREE.RGBAFormat;return next;}
- render(scene:THREE.Scene,camera:THREE.PerspectiveCamera,output:'picture'|'transparent',textures:PictureTextures,picture?:Picture,overlays:THREE.Object3D[]=[]){
+ render(scene:THREE.Scene,camera:THREE.PerspectiveCamera,output:'picture'|'transparent',textures:PictureTextures,picture?:Pick<Picture,'subject'|'near'|'far'|'whiteIsNear'>,overlays:THREE.Object3D[]=[]){
   const r=this.renderer,size=r.getDrawingBufferSize(new THREE.Vector2()),clear=r.getClearColor(new THREE.Color()),alpha=r.getClearAlpha(),auto=r.autoClear,far=camera.far,shown=overlays.map(o=>o.visible);
   const volumes=picture&&(textures.depth||textures.mask)?visibleVolumes(scene):[];
   const layer=(target:THREE.FramebufferTexture,depth:boolean)=>{const pictureDepth=()=>{if(depth&&picture&&textures.depth){const u=this.depth.uniforms;u.map.value=textures.depth;u.nearest.value=picture.near;u.farthest.value=picture.far;u.whiteIsNear.value=picture.whiteIsNear;u.cameraRange.value.set(camera.near,camera.far);r.render(this.depthScene,this.flat);}};

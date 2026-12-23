@@ -75,6 +75,8 @@ Open **Picture** in the toolbar to build effects into a photo or a clip. The can
 
 Formats, limits and how the layers are combined are in [Picture scenes and transparent output](docs/PICTURE-SCENES.md).
 
+Other apps can draw FluxEffects scenes themselves: see [Drawing FluxEffects scenes in other apps](docs/EMBEDDING.md).
+
 ## Saving and exporting
 
 Open **Export** for these options:
@@ -125,6 +127,7 @@ node scripts/opacity-smoke.mjs --staging
 node scripts/particle-controls-smoke.mjs --staging
 node scripts/studio-smoke.mjs --staging
 node scripts/picture-smoke.mjs --staging
+node scripts/embed-smoke.mjs --staging
 node scripts/graph-smoke.mjs
 node scripts/graph-editor-smoke.mjs --staging
 node scripts/libraries-smoke.mjs --staging
