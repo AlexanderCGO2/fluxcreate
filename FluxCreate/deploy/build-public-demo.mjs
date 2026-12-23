@@ -1,5 +1,5 @@
 import {spawnSync} from 'node:child_process';
-import {copyFile, cp, mkdir, mkdtemp, readFile, writeFile} from 'node:fs/promises';
+import {access, copyFile, cp, mkdir, mkdtemp, readFile, writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -13,6 +13,14 @@ const staging = await mkdtemp(path.join(artifacts, 'public-demo-'));
 const output = path.join(staging, '.vercel', 'output');
 const assets = path.join(output, 'static');
 await mkdir(assets, {recursive: true});
+
+// What each studio loads besides its page. FluxFoto fetches its on-device AI and
+// its smoke, sparks, water and 3D type only when someone uses them.
+const extras = {
+  fluxoto: ['AG-PSD-LICENSE.txt', 'ai-worker.js', 'ai-runtime.wasm', 'ai-correct.onnx', 'scene-renderer.js', 'scene-worker.js'],
+  fluxidesign: ['pdfjs'],
+  fluxiffects: ['bridge', 'examples'],
+};
 
 for (const id of PUBLIC_DEMO_APP_IDS) {
   const workspace = path.join(root, getApp(id).folder);
@@ -32,11 +40,10 @@ for (const id of PUBLIC_DEMO_APP_IDS) {
       const top = relative.split(path.sep)[0];
       if (file.endsWith('.map') || path.basename(file) === '.gitkeep') return false;
       if (['', 'index.html', 'main.js', 'main.css', 'favicon.svg'].includes(top)) return true;
-      return (id === 'fluxoto' && top === 'AG-PSD-LICENSE.txt') ||
-        (id === 'fluxidesign' && top === 'pdfjs') ||
-        (id === 'fluxiffects' && ['bridge', 'examples'].includes(top));
+      return (extras[id] ?? []).includes(top);
     },
   });
+  for (const name of extras[id] ?? []) await access(path.join(destination, name));
   const entry = path.join(destination, 'index.html');
   const html = await readFile(entry, 'utf8');
   if (!html.includes('<head>')) throw new Error('Missing HTML head for ' + id);
@@ -53,11 +60,12 @@ const editors = PUBLIC_DEMO_APP_IDS.join('|');
 
 // This deployment contains only the static directory. The normal suite API
 // dispatcher, runtime configuration and provider connections are absent.
+// Hugging Face and its download servers (hf.co) hold the models for FluxFoto's on-device tools.
 const routes = [
   {
     src: '/(.*)',
     headers: {
-      'Content-Security-Policy': "connect-src 'self' data: blob:; object-src 'none'; base-uri 'self'",
+      'Content-Security-Policy': "connect-src 'self' data: blob: https://huggingface.co https://*.hf.co; object-src 'none'; base-uri 'self'",
       'Referrer-Policy': 'same-origin',
       'X-Content-Type-Options': 'nosniff',
     },

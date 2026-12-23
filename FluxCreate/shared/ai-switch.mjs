@@ -1,4 +1,4 @@
-import {apiURL} from './hosting.mjs';
+import {apiURL,isPublicDemo} from './hosting.mjs';
 import {subscribeConnectionChanges} from './connection-events.mjs';
 
 const KNOWN='fluxcreate-ai-off',OFF='AI is turned off. Turn it on in General settings to use this. The other tools keep working.';
@@ -17,7 +17,7 @@ export function createAISwitch({app,storage=local(),fetchImpl=(...call)=>fetch(.
   read,
   set:on=>call({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({on})}),
   /** For tools that run a model on this device: refuse before anything starts. */
-  async require(){if(!(await read().catch(known)).on)throw Error(OFF);},
+  async require(){if(isPublicDemo())return;/* The demo has no server and no switch. */if(!(await read().catch(known)).on)throw Error(OFF);},
   /** Calls back when someone turns AI off, here or in another tab or studio. */
   whenOff:stop=>subscribeConnectionChanges(async()=>{if(!(await read().catch(known)).on)stop();}),
  };
