@@ -75,6 +75,8 @@ Open **Picture** in the toolbar to build effects into a photo or a clip. The can
 
 Formats, limits and how the layers are combined are in [Picture scenes and transparent output](docs/PICTURE-SCENES.md).
 
+The shared effects for the finished scene are described in [Looks](docs/LOOKS.md).
+
 Other apps can draw FluxEffects scenes themselves: see [Drawing FluxEffects scenes in other apps](docs/EMBEDDING.md).
 
 ## Saving and exporting

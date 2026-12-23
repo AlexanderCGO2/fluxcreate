@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { CommandSchema, validatePatch, ProjectError } from '../src/engine/project.ts';
 import { CATALOG } from '../src/engine/catalog.ts';
 
-const PlannerCommandSchema=z.discriminatedUnion('op',CommandSchema.options.filter(schema=>!['studioObject','picture'].includes(schema.shape.op.value)));
+const PlannerCommandSchema=z.discriminatedUnion('op',CommandSchema.options.filter(schema=>!['studioObject','picture','look'].includes(schema.shape.op.value)));
 const Answer = z.object({summary:z.string().max(400),commands:z.array(PlannerCommandSchema).max(32)});
 const snapshotConnection=value=>value===undefined?undefined:Object.freeze({apiKey:typeof value?.apiKey==='string'&&value.apiKey.length<=4096&&!/\s/.test(value.apiKey)?value.apiKey:'',model:typeof value?.model==='string'&&value.model.length<=200&&value.model?value.model:'anthropic/claude-sonnet-5',scopeId:typeof value?.scopeId==='string'?value.scopeId.slice(0,200):'',available:value?.available!==false,cloudflare:snapshotCloudflare(value?.cloudflare)});
 export function modelStatus(connection) {

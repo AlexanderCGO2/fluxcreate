@@ -10,6 +10,14 @@ export function splitAlpha(pixels:Uint8Array,width:number,height:number){
  alpha.fill(128,width*height);
  return {color,alpha};
 }
+/** A 2D canvas returns straight colour, top row first. This gives the layout that WebGL returns. */
+export function premultipliedRows(data:Uint8ClampedArray,width:number,height:number){
+ const out=new Uint8Array(data.length);
+ for(let y=0;y<height;y++)for(let x=0,from=(height-1-y)*width*4,to=y*width*4;x<width;x++,from+=4,to+=4){
+  const a=data[from+3];for(let c=0;c<3;c++)out[to+c]=Math.round(data[from+c]*a/255);out[to+3]=a;
+ }
+ return out;
+}
 const table=Uint32Array.from({length:256},(_,n)=>{for(let k=0;k<8;k++)n=n&1?0xedb88320^n>>>1:n>>>1;return n;});
 export function crc32(data:Uint8Array){let c=0xffffffff;for(let i=0;i<data.length;i++)c=table[(c^data[i])&255]^c>>>8;return (c^0xffffffff)>>>0;}
 /** Uncompressed ZIP: PNG frames are already compressed. File data stays in Blobs. */
