@@ -41,12 +41,18 @@ See [the suite audit](OPTIMIZATIONS.md) and each editor's README for supported i
 
 ## Media jobs
 
-FluxLab video jobs are held by AI Gateway; signed job references are saved in the browser and survive application restarts. No server filesystem or in-memory job store is required for recovery. Signed content requests stream MP4/WebM up to 64 MiB, while normal JSON results remain below 4 MiB. The Vercel dispatcher preserves query parameters, including the compact content ticket. Speech uses short synchronous requests with bounded MP3/WAV output.
+FluxLab video jobs are held by AI Gateway; signed job references are saved in the browser and survive application restarts. Those references alone are enough to recover a video. Signed content requests stream MP4/WebM up to 64 MiB, while normal JSON answers remain below 4.4 MB. The Vercel dispatcher preserves query parameters, including the compact content ticket. Speech uses short synchronous requests with bounded MP3/WAV output.
 
 Downloaded video and speech are saved as browser Blobs. They do not become cloud-synchronized assets. Job tickets last seven days, provider media can expire earlier, and changing the Gateway key invalidates existing job tickets. Export media needed on another device or origin.
 
 The video route writes response chunks directly instead of buffering one JSON body. See [Vercel's response-size and streaming guidance](https://vercel.com/kb/guide/how-to-bypass-vercel-body-size-limit-serverless-functions).
 
+
+## AI job records and spending limits
+
+Set the server-only `FLUXCREATE_DATABASE_URL` to a Postgres connection string to keep AI job records, results (seven days), history and spending limits. Tables named `fluxcreate_ai_jobs` and `fluxcreate_ai_limits` are created on first use. Without it a hosted deployment holds them in the memory of one instance: they can vanish at any time, limits are not reliable, and the Spending page shows a warning.
+
+Records belong to a personal Gateway connection, or to the whole workspace when the shared server connection is used. Everyone who can open the workspace can then read that shared history, including prompts, and change its limits. See [FluxLab jobs, limits and history](../../FluxLab/README.md#jobs-limits-and-history).
 
 ## Optional Cloudflare music and text fallback
 
@@ -56,4 +62,4 @@ Workspace configuration uses server-only `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_GA
 
 Vercel remains primary. Only a definitive initial HTTP 429 with no output can make one Cloudflare attempt under the original deadline. Credential, credit, cancellation, timeout, partial-output and validation failures never auto-repeat. Proposal/result details show the gateway and actual model. Hosted Agents live execution remains disabled.
 
-Music uses one bounded synchronous request and browser-owned recovery, not a cloud queue. An uncertain outcome never auto-resubmits; check Cloudflare history before explicitly starting another. Its server ledger is process-local for 24 hours and cannot guarantee exactly-once charges across instances. Music and text provider access are unverified until account activation is recorded.
+Music uses one bounded synchronous request and browser-owned recovery, not a cloud queue. An uncertain outcome never auto-resubmits; check Cloudflare history before explicitly starting another. With `FLUXCREATE_DATABASE_URL` set, each request ID is claimed once across all instances; without it, protection lasts only as long as one server instance. Music and text provider access are unverified until account activation is recorded.

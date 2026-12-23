@@ -8,6 +8,7 @@ import {createAudioService,audioModelOptions} from './audio.mjs';
 import {createMusicService} from './music.mjs';
 import {snapshotCloudflare,cloudflareFor} from '../../FluxCreate/server/cloudflare-connection.mjs';
 import {fetchRoutedText} from '../../FluxCreate/server/ai-routing.mjs';
+import {costSpec} from '../../FluxCreate/shared/ai-cost.mjs';
 const GATEWAY='https://ai-gateway.vercel.sh/v1',MODEL_ID=/^[a-z0-9][a-z0-9._-]{0,79}\/[a-z0-9][a-z0-9._:-]{0,160}$/i;
 export const LAB_LIMITS={prompt:12000,outputTokens:4096,imageBase64:3500000,responseBytes:4*1024*1024,upstreamBytes:8*1024*1024};
 export class LabError extends Error{constructor(message,status=400){super(message);this.status=status;}}
@@ -31,7 +32,10 @@ async function boundedJSON(response,maxBytes){
  try{while(true){const {done,value}=await reader.read();if(done)break;length+=value.byteLength;if(length>maxBytes){await reader.cancel();fail('The provider response is too large. Request a smaller result.',502);}parts.push(value);}}finally{reader.releaseLock();}
  try{return JSON.parse(Buffer.concat(parts,length).toString('utf8'));}catch{fail('The provider returned an unreadable response. Try again.',502);}
 }
-function providerFailure(status){if(status===401||status===403)fail('AI Gateway did not accept the configured connection. Check its access in FluxEffects.',503);if(status===402)fail('AI Gateway needs available credits. Check its billing before generating again.',502);if(status===429)fail('This model is busy or rate limited. Wait a moment or choose another model.',429);if(status===400||status===422)fail('This model rejected the prompt or settings. Check the selected settings or choose another model.',502);fail('The AI provider could not complete this request. Try again or choose another model.',502);}
+// These statuses mean the provider refused the request before doing any work.
+const REFUSED=[400,401,402,403,404,422,429];
+function providerFailure(status){try{explainFailure(status);}catch(error){throw Object.assign(error,{outcome:REFUSED.includes(status)?'rejected':'uncertain'});}}
+function explainFailure(status){if(status===401||status===403)fail('AI Gateway did not accept the configured connection. Check its access in FluxEffects.',503);if(status===402)fail('AI Gateway needs available credits. Check its billing before generating again.',502);if(status===429)fail('This model is busy or rate limited. Wait a moment or choose another model.',429);if(status===400||status===422)fail('This model rejected the prompt or settings. Check the selected settings or choose another model.',502);fail('The AI provider could not complete this request. Try again or choose another model.',502);}
 function imageResult(encoded,mimeType){
  if(typeof encoded!=='string'||!encoded||encoded.length>LAB_LIMITS.imageBase64||encoded.length%4||!/^[a-z0-9+/]*={0,2}$/i.test(encoded))fail('The generated image is missing, invalid or too large. Request a smaller image.',502);
  let header;try{header=imageHeader(Buffer.from(encoded,'base64'));}catch(error){fail(error.message,502);}
@@ -41,7 +45,7 @@ function usageOf(raw){const usage={};for(const [out,key]of [['inputTokens','prom
 function normalizeModels(body){
  if(!Array.isArray(body?.data)||body.data.length>2000)fail('The live model catalog is unavailable.',502);
  const models=[];for(const model of body.data){if(!plain(model)||!MODEL_ID.test(model.id)||!['language','image','video','speech'].includes(model.type))continue;const outputs=Array.isArray(model.modalities?.output)?model.modalities.output:[],capabilities=[],video=videoModelOptions(model),audio=audioModelOptions(model);if(model.type==='language'&&outputs.includes('text'))capabilities.push('text');if(model.type==='image'||outputs.includes('image'))capabilities.push('image');if(video)capabilities.push('video');if(audio)capabilities.push('audio');if(!capabilities.length)continue;const pricing={};for(const key of ['input','output']){const v=model.pricing?.[key];if((typeof v==='string'||typeof v==='number')&&Number.isFinite(Number(v))&&Number(v)>=0)pricing[key]=String(v);}
-  models.push({...(imageEditCapability(model)?{imageEdit:imageEditCapability(model)}:{}),id:model.id,name:cleanString(model.name,160)||model.id,provider:cleanString(model.owned_by,100)||model.id.split('/')[0],type:model.type,capabilities,description:cleanString(model.description,1200),contextWindow:Number.isFinite(model.context_window)?model.context_window:0,maxTokens:Number.isFinite(model.max_tokens)?model.max_tokens:0,pricing,...(video?{video}:{}),...(audio?{audio}:{})});
+  models.push({...(imageEditCapability(model)?{imageEdit:imageEditCapability(model)}:{}),id:model.id,name:cleanString(model.name,160)||model.id,provider:cleanString(model.owned_by,100)||model.id.split('/')[0],type:model.type,capabilities,description:cleanString(model.description,1200),contextWindow:Number.isFinite(model.context_window)?model.context_window:0,maxTokens:Number.isFinite(model.max_tokens)?model.max_tokens:0,pricing,cost:costSpec(model),...(video?{video}:{}),...(audio?{audio}:{})});
  }
  if(!models.length)fail('No supported models were found in the live catalog.',502);return models;
 }
@@ -65,7 +69,7 @@ export function createLabService({fetchImpl=globalThis.fetch,credential=existing
   let reference;try{reference=imageResult(src.slice(src.indexOf(',')+1));}catch{fail('The reference image is invalid, too large or has unsupported dimensions.');}
   return this.generate({kind:'image',model:body.model,prompt:body.prompt},{...options,referenceImage:reference.src});
  },
- async generate(body,{signal,connection,referenceImage}={}){
+ async generate(body,{signal,connection,referenceImage,beforeSubmit}={}){
   connection=snapshotConnection(connection);const scope=connectionScope(connection),routingConnection=Object.freeze({cloudflare:cloudflareFor(connection)});
   const request=validateGeneration(body);if(inFlight.has(scope))fail('Another generation is running. Cancel it or wait for it to finish.',409);if(inFlight.size>=64)fail('The AI service is busy. Try again shortly.',429);inFlight.add(scope);
   try{return await controlled(async abortSignal=>{
@@ -75,6 +79,7 @@ export function createLabService({fetchImpl=globalThis.fetch,credential=existing
    else if(request.kind==='image'&&model.type==='image'){endpoint='images/generations';payload={model:request.model,prompt:request.prompt,n:1,response_format:'b64_json',...(request.size==='auto'?{}:{size:request.size})};}
    else{endpoint='chat/completions';payload={model:request.model,messages:[{role:'user',content:request.prompt}],stream:false,max_tokens:request.maxOutputTokens,...(request.kind==='image'?{modalities:['text','image']}:{} )};if(request.kind==='image'&&request.size!=='auto')fail('This multimodal model selects image dimensions automatically. Choose Automatic size.');}
    const primary=async()=>{const response=await fetchImpl(`${GATEWAY}/${endpoint}`,{method:'POST',headers:{'content-type':'application/json',authorization:`Bearer ${key}`},body:JSON.stringify(payload),signal:abortSignal,redirect:'error'});if(!response.ok){await response.body?.cancel();try{providerFailure(response.status);}catch(error){if(response.status===429)Object.assign(error,{statusCode:429,outcome:'rejected',partialOutput:false});throw error;}}return boundedJSON(response,LAB_LIMITS.upstreamBytes);};
+   await beforeSubmit?.({request,model});
    const routed=request.kind==='text'?await fetchRoutedText(payload,{primary,connection:routingConnection,signal:abortSignal,fetchImpl}):null;
    const raw=routed?routed.value:await primary(),message=raw.choices?.[0]?.message,text=typeof message?.content==='string'?message.content:Array.isArray(message?.content)?message.content.filter(p=>p.type==='text').map(p=>p.text).join('\n'):'';
    if(text.length>200000)fail('The generated text is too large. Request a shorter result.',502);
