@@ -44,8 +44,6 @@ export function withMovingPart(scene,{settings,keyframes}){
 /** The scene as FluxFX draws it, at one moment of its running time. */
 export function sceneAt(scene,running){
   const {settings}=settingsAt(movingPart(scene),running+EPSILON);
-  // FluxEffects turns text by whole degrees.
-  for(const key of ['turn','tilt'])if(key in settings)settings[key]=Math.round(settings[key]);
   const now=withMovingPart(scene,{settings,keyframes:{}});
   return {version:now.version,kind:now.kind,place:now.place,settings:isStill(scene)?now.settings:{...now.settings,moment:running},order:'front',photo:null,subject:null};
 }

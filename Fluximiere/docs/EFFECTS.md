@@ -35,7 +35,7 @@ During playback the quality menu above the monitor decides. Auto starts at full 
 
 ## Looks
 
-Looks can be saved, downloaded as a file, and read from a FluxFoto project. Each studio keeps its own list, because browsers separate storage by address. Opening a FluxFoto project keeps the effects on its photos.
+Looks can be saved, downloaded as a file, and read from a FluxFoto project. Each studio keeps its own list, because browsers separate storage by address. Opening a FluxFoto project keeps the effects on its photos editable where they look the same here. Otherwise the clip shows the finished picture from FluxFoto, with its effects drawn in, and a notice says so.
 
 ## Checks
 
@@ -43,7 +43,7 @@ Looks can be saved, downloaded as a file, and read from a FluxFoto project. Each
 
 ## Limits
 
-- Depth blur and depth haze are not available. Painted areas from FluxFoto are left out, because they fit one photo and not moving footage. Living Light works without relief and shadows. Opening a FluxFoto project that uses them says what was left out.
+- Depth blur and depth haze are not available. Living Light works without relief and shadows. Painted areas from FluxFoto cannot be edited here, because they fit one photo and not moving footage.
 - Following looks at one picture at a time and has no memory of earlier ones. Something that is hidden for a moment, or passes a lookalike, can be lost or swapped. Watch the result once and fix where needed.
 - Outlines come from a 256 by 256 map, so hair and other fine edges are approximate. Soft edge hides some of that.
 - Following has not been timed on a graphics card. Without one, each picture can take many seconds; the panel shows the time left.
