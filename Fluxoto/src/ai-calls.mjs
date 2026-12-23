@@ -10,14 +10,16 @@ export const send=(request,signal)=>withClient(signal,client=>client.call(reques
 export const checkVideo=(ticket,signal)=>withClient(signal,async client=>(await client.call('fluxlab_video_status',{ticket},{requestId:crypto.randomUUID()})).structuredContent);
 
 export const MODES=[['change','Change'],['repair','Repair'],['picture','New picture'],['motion','Motion'],['ask','Ask']];
-// The order in which editing models are offered. Grok came first in a trial on three photos on 2026-12-23: it repaired all
-// three believably, for the lowest price. GPT Image could not be judged, because it needs paid gateway credit.
-const EDITORS=['spacexai/grok-imagine-image','bfl/flux-kontext-pro','google/gemini-3.1-flash-image','openai/gpt-image-2'],rank=m=>(EDITORS.indexOf(m.id)+EDITORS.length+1)%(EDITORS.length+1);
-export function modelsFor(mode,catalog,fromPhoto){
+// The order in which editing models are offered, from a trial on three photos, one try each, on 2026-12-23. Grok and GPT Image
+// repaired all three believably. FLUX and Gemini each managed two; Gemini cannot take a mask and drew a clock too big for its area.
+const EDITORS=['spacexai/grok-imagine-image','openai/gpt-image-2','bfl/flux-kontext-pro','google/gemini-3.1-flash-image'],rank=m=>(EDITORS.indexOf(m.id)+EDITORS.length+1)%(EDITORS.length+1);
+/** Whether a video model can keep the photo's shape: true, false, or null when the model does not say. */
+export function keepsShape(model,photo){const list=model?.video?.aspectRatios||[];if(!list.length||!(photo?.width>0&&photo?.height>0))return null;return list.some(s=>{const [w,h]=s.split(':').map(Number);return Math.abs(Math.log(photo.width/photo.height/(w/h)))<.05;});}
+export function modelsFor(mode,catalog,fromPhoto,photo){
   const all=catalog?.models||[];
   if(mode==='repair'||mode==='picture'&&fromPhoto)return all.filter(m=>m.imageEdit?.supported).sort((a,b)=>rank(a)-rank(b));
   if(mode==='picture')return all.filter(m=>m.capabilities?.includes('image'));
-  if(mode==='motion')return all.filter(m=>m.capabilities?.includes('motion'));
+  if(mode==='motion'){const last=m=>keepsShape(m,photo)===false?2:m.id==='spacexai/grok-imagine-video'?0:1;return all.filter(m=>m.capabilities?.includes('motion')).sort((a,b)=>last(a)-last(b));}
   return[];
 }
 /** What a request may cost, in words. An unknown price is called unknown. */
