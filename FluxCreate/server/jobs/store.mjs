@@ -37,16 +37,26 @@ export async function openJobStore({file,url}={}){
  try{await atomic('schema',function*(){for(const sql of SCHEMA)yield[sql];});}catch(error){await db.close();throw error;}
  function* readLimits(owner){const [found]=yield['SELECT per_request,per_day,per_month FROM fluxcreate_ai_limits WHERE owner=$1',[owner]];return found?{perRequest:optional(found.per_request),day:optional(found.per_day),month:optional(found.per_month)}:{...DEFAULT_LIMITS};}
  function* readSpend(owner,now){const [found]=yield['SELECT COALESCE(SUM(micros),0) AS month,COALESCE(SUM(CASE WHEN created>$2 THEN micros ELSE 0 END),0) AS day FROM fluxcreate_ai_jobs WHERE owner=$1 AND created>$3',[owner,now-DAY,now-MONTH]];return{day:Number(found.day),month:Number(found.month)};}
+ /** held is what the same job already counts, so it is not counted twice. */
+ function* checkLimits(owner,micros,now,held=0){
+  const limits=yield* readLimits(owner),all=yield* readSpend(owner,now),spent={day:Math.max(0,all.day-held),month:Math.max(0,all.month-held)};
+  const blocked=limits.perRequest!==null&&micros>limits.perRequest?'perRequest':limits.day!==null&&spent.day+micros>limits.day?'day':limits.month!==null&&spent.month+micros>limits.month?'month':undefined;
+  return blocked?{blocked,limits,spent}:{};
+ }
  return{
   /** Record a request and reserve its cost, or say why it must not be sent. */
   claim({owner,id,fingerprint,record,micros,now}){return atomic(owner,function*(){
    const [known]=yield['SELECT * FROM fluxcreate_ai_jobs WHERE owner=$1 AND id=$2',[owner,id]];if(known)return{created:false,existing:row(known,now)};
-   const limits=yield* readLimits(owner),spent=yield* readSpend(owner,now);
-   const blocked=limits.perRequest!==null&&micros>limits.perRequest?'perRequest':limits.day!==null&&spent.day+micros>limits.day?'day':limits.month!==null&&spent.month+micros>limits.month?'month':undefined;
-   if(blocked)return{created:false,blocked,limits,spent};
+   const check=yield* checkLimits(owner,micros,now);if(check.blocked)return{created:false,...check};
    yield['UPDATE fluxcreate_ai_jobs SET result=NULL,expires=NULL WHERE owner=$1 AND expires<=$2',[owner,now]];
    yield['INSERT INTO fluxcreate_ai_jobs(owner,id,state,fingerprint,created,micros,record) VALUES($1,$2,$3,$4,$5,$6,$7)',[owner,id,'submitted',fingerprint,now,micros,JSON.stringify(record)]];
    return{created:true};
+  });},
+  /** Change what a running job may cost in total, before its next step is sent. */
+  reserve({owner,id,micros,now}){return atomic(owner,function*(){
+   const [known]=yield["SELECT micros FROM fluxcreate_ai_jobs WHERE owner=$1 AND id=$2 AND state='submitted'",[owner,id]];if(!known)throw Error('This job is not running.');
+   const check=yield* checkLimits(owner,micros,now,Number(known.micros));if(check.blocked)return check;
+   yield['UPDATE fluxcreate_ai_jobs SET micros=$3 WHERE owner=$1 AND id=$2',[owner,id,micros]];return{};
   });},
   /** Move a job forward. A completed job never changes again. */
   settle({owner,id,state,record,micros,result,expires}){return atomic(owner,function*(){

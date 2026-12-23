@@ -1,5 +1,8 @@
 import http from 'node:http';
 import {createEditorMcpHandler} from '../../FluxLab/server/mcp-http.mjs';
+import {LabError} from '../../FluxLab/server/service.mjs';
+import {askRecorded,createJobLab} from '../../FluxCreate/server/jobs/index.mjs';
+import {jobRoute,outcomeFields} from '../../FluxCreate/server/jobs/routes.mjs';
 import { readFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +16,7 @@ import {handleSettings,resolveRequestConnection} from '../../FluxCreate/server/s
 import { readExchangeMetadata, preparePackage, prepareExchange, exportExchange, exchangeSummary } from './exchange.mjs';
 import { validatePatch, ProjectError } from '../src/engine/project.ts';
 
-export async function createWorkbench({dataDir,webDir,port=4318,host='127.0.0.1',planner=planChange}={}) {
+export async function createWorkbench({dataDir,webDir,port=4318,host='127.0.0.1',planner=planChange,service=createJobLab()}={}) {
   const base=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
   dataDir??=process.env.FLUXINI_DATA_DIR||path.join(base,'.data');
   webDir??=process.env.FLUXINI_WEB_DIR||path.join(base,'dist');
@@ -26,12 +29,12 @@ export async function createWorkbench({dataDir,webDir,port=4318,host='127.0.0.1'
   const reply=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(data));};
   async function body(req,limit=128*1024){let bytes=0,chunks=[];for await(const chunk of req){bytes+=chunk.length;if(bytes>limit)throw new ProjectError('Request is too large.',413);chunks.push(chunk);}try{return JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');}catch{throw new ProjectError('Invalid JSON.');}}
   let planning=false;
-  const mcp=createEditorMcpHandler({appId:'fluxini',editor:{appId:'fluxini',plan:async(input,{connection,signal})=>{
+  const mcp=createEditorMcpHandler({appId:'fluxini',service,editor:{appId:'fluxini',recorded:!!planner.recorded,plan:async(input,{connection,signal,beforeSubmit})=>{
     if(!input||typeof input.intent!=='string'||!input.intent.trim()||input.intent.length>2000)throw Object.assign(Error('Describe a change in 1–2,000 characters.'),{status:400});
     const current=projects.get(input.project?.id).project;
     if(input.project?.revision!==current.revision)throw Object.assign(Error('The scene changed. Prepare a fresh proposal.'),{status:409});
     const selection=input.selection||[];if(!Array.isArray(selection)||selection.length>64||selection.some(id=>!current.graph.nodes.some(n=>n.id===id)))throw Object.assign(Error('Select valid scene objects.'),{status:400});
-    const result=await planner(current,input.intent,memory,undefined,selection,signal,{connection,mode:input.mode||'edit',scope:input.scope||'composition'});if(result.patch)validatePatch(projects.get(current.id).project,result.patch);return result;
+    const result=await planner(current,input.intent,memory,undefined,selection,signal,{connection,beforeSubmit,mode:input.mode||'edit',scope:input.scope||'composition'});if(result.patch)validatePatch(projects.get(current.id).project,result.patch);return result;
   }}});
   const server=http.createServer(async(req,res)=>{
     try {
@@ -60,6 +63,7 @@ export async function createWorkbench({dataDir,webDir,port=4318,host='127.0.0.1'
           return reply(res,201,{...projects.create(prepared.project,undefined,prepared.exchange),report:prepared.report});
         }
         if(req.method==='GET'&&route==='/api/trash')return reply(res,200,projects.trashed());
+        if(req.method==='POST'&&route==='/api/jobs/cancel')return reply(res,200,await jobRoute(service,'POST','/jobs/cancel')(await body(req),{connection}));
         const match=route.match(/^\/api\/projects\/([a-f0-9-]+)(?:\/(.+))?$/);
         if(!match)throw new ProjectError('Unknown endpoint.',404);
         const id=match[1],action=match[2];
@@ -94,7 +98,7 @@ export async function createWorkbench({dataDir,webDir,port=4318,host='127.0.0.1'
           if(action==='plan'){
             if(planning)throw new ProjectError('A scene request is already running.',429);
             planning=true;
-            try {const current=projects.get(id).project;const result=await planner(current,input.intent,memory,undefined,input.selection||[],undefined,{connection});validatePatch(projects.get(id).project,result.patch);return reply(res,200,result);}
+            try {const current=projects.get(id).project;const result=await askRecorded(service,{app:'fluxini',recorded:planner.recorded,ask:(asked,options)=>planner(current,asked.intent,memory,undefined,asked.selection||[],options.signal,{connection,beforeSubmit:options.beforeSubmit})},{...input,revision:current.revision,projectId:current.id},{connection});validatePatch(projects.get(id).project,result.patch);return reply(res,200,result);}
             finally{planning=false;}
           }
         }
@@ -111,7 +115,7 @@ export async function createWorkbench({dataDir,webDir,port=4318,host='127.0.0.1'
     }catch(error){
       if(error.code==='ENOENT')return reply(res,404,{error:'Build the workbench first.'});
       const status=error.status||400;
-      reply(res,status,{error:error instanceof ProjectError?error.message:error.name==='ZodError'?'The file or response has an unsupported format.':'The operation could not be completed. Check the local connection or configuration.'});
+      reply(res,status,{error:error instanceof ProjectError||error instanceof LabError?error.message:error.name==='ZodError'?'The file or response has an unsupported format.':'The operation could not be completed. Check the local connection or configuration.',...outcomeFields(error)});
     }
   });
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,host,resolve);});

@@ -21,3 +21,8 @@ test('Postgres stores results, keeps completed jobs unchanged and pages history'
  const found=await store.get(owner,ids[0],now);assert.deepEqual([found.state,found.record,found.result,found.micros],['completed',{prompt:'x',done:true},{text:'ü'},1]);assert.equal((await store.get(owner,ids[0],now+2000)).result,undefined);
  const first=await store.list(owner,{limit:2});assert.deepEqual(first.map(j=>j.id),[ids[2],ids[1]]);assert.deepEqual((await store.list(owner,{limit:2,before:first[1]})).map(j=>j.id),[ids[0]]);
 });
+test('Postgres reserves the next step of a job within its limits, without counting the job twice',options,async t=>{
+ const store=await open(t),owner=randomUUID(),id=randomUUID();await store.setLimits(owner,{perRequest:null,day:1000000,month:null});await claim(store,owner,{id});
+ assert.deepEqual(await store.reserve({owner,id,micros:900000,now:Date.now()}),{});assert.equal((await store.reserve({owner,id,micros:1100000,now:Date.now()})).blocked,'day');
+ assert.equal((await store.get(owner,id,Date.now())).micros,900000);await store.settle({owner,id,state:'completed',record:{}});await assert.rejects(store.reserve({owner,id,micros:1,now:Date.now()}));
+});

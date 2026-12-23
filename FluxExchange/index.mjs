@@ -44,7 +44,7 @@ function snapshot(app, input, fonts) {
     assert(isObject(input), 'FluxMotion project is missing.');
     const native = { ...input }; delete native.exchange;
     result = safeClone(native);
-    assert(['fluxiffects', 'fluxiffects-ae'].includes(result.format) && result.version === 1 && Array.isArray(result.compositions) && Array.isArray(result.assets), 'invalid FluxMotion project structure.');
+    assert(['fluxiffects', 'fluxiffects-ae'].includes(result.format) && [1, 2].includes(result.version) && Array.isArray(result.compositions) && Array.isArray(result.assets), 'invalid FluxMotion project structure.');
     assert(result.compositions.length > 0 && result.compositions.length <= 100 && result.assets.length <= 2000, 'FluxMotion composition or asset budget exceeded.');
     for (const comp of result.compositions) assert(isObject(comp) && Array.isArray(comp.layers) && comp.layers.length <= 2000, 'invalid FluxMotion composition layers.');
     // Blob URLs are tied to one browser session and cannot be a portable file reference.
@@ -179,7 +179,7 @@ export function toFluxini(input, { restoreOriginal = false } = {}) {
     if (sx < 0 || sy < 0) warn(`${label}: mirrored scale was converted to positive geometry size.`);
     if (num(layer.anchorX, num(layer.width) / 2) !== num(layer.width) / 2 || num(layer.anchorY, num(layer.height) / 2) !== num(layer.height) / 2) warn(`${label}: custom anchor points were centered for 3D placement.`);
     if (layer.parentId) warn(`${label}: parenting was not transferred; local placement was used.`);
-    if (layer.gradient || layer.effects?.length || num(layer.strokeWidth) || (layer.blendMode && layer.blendMode !== 'normal')) warn(`${label}: gradients, effects, strokes, and blend modes remain in the source snapshot.`);
+    if (layer.gradient || layer.effects?.length || layer.fx || num(layer.strokeWidth) || (layer.blendMode && layer.blendMode !== 'normal')) warn(`${label}: gradients, effects, strokes, and blend modes remain in the source snapshot.`);
     if (num(layer.start) !== 0 || num(layer.end, duration) !== duration) warn(`${label}: layer in/out timing was not transferred; the 3D object spans the scene.`);
     project.graph.nodes.push(node);
     let outputId = nodeId;

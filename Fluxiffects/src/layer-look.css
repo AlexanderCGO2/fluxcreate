@@ -1,0 +1,9 @@
+/* FluxMotion colors for the shared effect stack, and its keyframe controls. */
+.layer-look.fx{--line:var(--border);--panel:var(--surface);--input:var(--field);--panel2:var(--surface-soft);--selected:var(--accent-soft);--blue:var(--accent);--fx-soft:#6b6875;margin:0;border-top:0}
+[data-theme=dark] .layer-look.fx{--fx-soft:#b3b0bd}
+.layer-look .fx-dial.with-keys{grid-template-columns:minmax(0,1fr) 50px 24px;gap:6px}.layer-look .fx-key{padding:0;min-height:28px;width:24px;color:var(--fx-soft)}.layer-look .fx-key[aria-pressed=true]{background:transparent;color:var(--accent)}
+.layer-look .fx-keys{grid-column:1/-1;display:flex;align-items:center;gap:2px;color:var(--fx-soft);font-size:11px}.layer-look .fx-keys span{padding-left:4px}.layer-look .fx-keys button{padding:0;width:26px;min-height:26px}.layer-look .fx-keys select{width:auto;height:26px;margin-left:4px;font-size:11px}
+.layer-look .fx-name strong svg{margin-left:6px;color:var(--accent)}.layer-look .fx-body{padding:4px 8px 8px 12px}
+.layer-look .fx-look-files{display:flex;flex-direction:column;align-items:flex-start;margin-top:8px}.layer-look .fx-look-files .fx-save-form{width:100%}
+.look-key{position:absolute;bottom:3px;width:6px;height:6px;margin-left:-3px;background:var(--surface);box-shadow:0 0 0 1px var(--accent);transform:rotate(45deg);pointer-events:none;z-index:2}
+.look-list>button>span:first-child{display:grid;gap:4px;flex:1}
