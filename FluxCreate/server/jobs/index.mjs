@@ -3,6 +3,7 @@ import {fileURLToPath} from 'node:url';
 import {createLabService,LabError} from '../../../FluxLab/server/service.mjs';
 import {estimateCost,usageCost,formatUsd} from '../../shared/ai-cost.mjs';
 import {cloudflareFor} from '../cloudflare-connection.mjs';
+import {AI_OFF,offStatus,readAISwitch} from '../ai-switch.mjs';
 import {openJobStore} from './store.mjs';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -13,6 +14,7 @@ const sha=value=>createHash('sha256').update(value).digest('hex');
 const canonical=value=>Array.isArray(value)?value.map(canonical):plain(value)?Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])])):value;
 const usd=micros=>micros===null?null:micros/1e6;
 const refuse=(message,status,outcome)=>Object.assign(new LabError(message,status),{outcome});
+const refuseOff=started=>Object.assign(refuse(started?'AI was turned off, so the next step was not sent. The steps already sent stay counted.':AI_OFF+' Nothing was sent.',403,started?'uncertain':'rejected'),{code:'AI_OFF'});
 const operationOf=method=>({editImage:'edit',plan:'plan'})[method]||'generate';
 const gatewayName=result=>result.routing?.gateway||(result.gateway==='cloudflare'?'Cloudflare AI Gateway':'Vercel AI Gateway');
 
@@ -74,11 +76,11 @@ export function withJobs(lab,{store,now=()=>Date.now(),hosted=false,durable=true
   task.promise=perform().finally(()=>{active.delete(key);signal?.removeEventListener('abort',leave);});active.set(key,task);keepAlive(task.promise.catch(()=>{}));return task.promise.then(structuredClone);
 
   async function perform(){
-   const db=await opened(),known=await guarded(()=>current(db,owner,id));if(known)return replay(known,fingerprint);
+   const db=await opened(),known=await guarded(()=>current(db,owner,id));if(known)return replay(known,fingerprint);if(!readAISwitch().on)throw refuseOff();
    const approvedAt=approvalTime(envelope?.approvedAt,now());let claiming,refusal,existing,model,held=0;
    const beforeSubmit=details=>claiming=(async()=>{
     model=details.model;const request=details.request,estimate=estimateCost({...request,kind:kind||request.kind,...(details.sent?{prompt:details.sent}:{})},model);
-    if(task.submitted)return nextStep(details,estimate);
+    if(task.submitted)return nextStep(details,estimate);if(!readAISwitch().on)throw refusal=refuseOff();
     const {prompt,model:requested,kind:_kind,image:_image,requestId:_id,expectedConnectionScope:_scope,...settings}=request;
     const record={app,kind:kind||request.kind,operation:operationOf(method),model:{requested},prompt,settings,createdAt:new Date(now()).toISOString(),cost:{basis:estimate.basis},...(approvedAt?{approval:{kind:'person',at:approvedAt,scope:'one-request'}}:{}),...(input.referenceImage||input.image?{sourceSha256:sha(input.referenceImage||input.image)}:{})};
     let claim;try{claim=await db.claim({owner,id,fingerprint,record,micros:Math.ceil(estimate.usd*1e6),now:now()});}catch{throw refusal=refuse('This request could not be recorded. Nothing was sent.',503,'rejected');}
@@ -89,6 +91,7 @@ export function withJobs(lab,{store,now=()=>Date.now(),hosted=false,durable=true
    /** A job may need several provider requests. Finished steps count what they used; the next one is reserved on top. */
    async function nextStep({usage},estimate){
     const used=usageCost(usage,model),spent=used===undefined?held:Math.round(used*1e6),micros=spent+Math.ceil(estimate.usd*1e6);
+    if(!readAISwitch().on){held=spent;throw refusal=refuseOff(true);}
     let check;try{check=await db.reserve({owner,id,micros,now:now()});}catch{throw refusal=refuse('The next step could not be recorded, so it was not sent. The steps already sent stay counted.',503,'uncertain');}
     if(check.blocked){held=spent;throw refusal=refuseLimit(check,{...estimate,usd:usd(micros)},true);}held=micros;
    }
@@ -159,7 +162,8 @@ export function withJobs(lab,{store,now=()=>Date.now(),hosted=false,durable=true
   return{...answer,kind:'text',model:answer.routing?.model||sent};
  }});
  return{...lab,jobs,plan,
-  musicStatus:async connection=>{const {duplicateProtectionHours:_hours,...status}=await lab.musicStatus(connection);return durable?{...status,duplicateProtection:'durable'}:await lab.musicStatus(connection);},
+  status:async connection=>({...await lab.status(connection),...offStatus()}),
+  musicStatus:async connection=>{const all=await lab.musicStatus(connection),{duplicateProtectionHours:_hours,...status}=all;return{...(durable?{...status,duplicateProtection:'durable'}:all),...offStatus()};},
   generate:(body,options)=>run('generate',undefined,body,options),editImage:(body,options)=>run('editImage','image',body,options),
   generateAudio:(body,options)=>run('generateAudio','audio',body,options),generateMusic:(body,options)=>run('generateMusic','music',body,options),startVideo:(body,options)=>run('startVideo','video',body,options),
   async videoStatus(body,options={}){const update=await lab.videoStatus(body,options);if(update.status==='pending')return update;await settleVideo(body.ticket,update,options.connection).catch(()=>{});return update.status==='completed'?{...update,result:{...update.result,aiRecord:await videoRecord(body.ticket,options.connection)}}:update;},
