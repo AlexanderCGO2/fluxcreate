@@ -29,7 +29,7 @@ async function smallPhoto(layer,edge,limit){const c=await finishedCanvas(layer,e
 export function DirectionBar({adapter,project,layers,selection,feather,disabledReason,onTrial,onKeep,onMark,onClearMark,onError}){
   const [mode,setMode]=useState('change'),[text,setText]=useState(''),[catalog,setCatalog]=useState(null),[problem,setProblem]=useState(''),[modelId,setModelId]=useState(''),[busy,setBusy]=useState(''),[review,setReview]=useState(null),[choice,setChoice]=useState(''),[hidden,setHidden]=useState(false),[grow,setGrow]=useState(null),[ready,setReady]=useState(null),[fromPhoto,setFromPhoto]=useState(false),[duration,setDuration]=useState(''),[wide,setWide]=useState('layers'),[motions,setMotions]=useState(readMotions),[waiting,setWaiting]=useState(null),[note,setNote]=useState('');
   const input=useRef(null),control=useRef(null),alive=useRef(true),opening=useRef(null),live=useRef();live.current={project,layers,adapter};
-  const one=layers.length===1?layers[0]:null,photo=one?.type==='image'&&one.src?one:null,locked=layers.filter(l=>l.locked),usePhoto=fromPhoto&&!!photo;
+  const one=layers.length===1?layers[0]:null,photo=one?.type==='image'&&one.src&&!one.scene?one:null,locked=layers.filter(l=>l.locked),usePhoto=fromPhoto&&!!photo;
   const models=modelsFor(mode,catalog,usePhoto),model=models.find(m=>m.id===modelId)||models[0],planned=mode==='change'||mode==='ask',status=catalog?.status,planner=planned?catalog?.models?.find(m=>m.id===status?.model):null;
   const scope=layers.length&&wide==='layers'?'selection':'composition',stale=!!review?.base&&review.base!==project,options=review?.options||[],chosen=options.find(o=>o.id===choice);
 

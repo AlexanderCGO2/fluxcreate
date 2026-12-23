@@ -11,7 +11,7 @@ const DIRECTIONS=[
   {id:'softer',label:'Softer',takes:[['Soft glow',[['glow',{amount:48,size:62,threshold:28}]]],['Light haze',[['haze',{amount:30}]]],['Film softness',[['halation',{amount:40}],['grain',{amount:20}]]]]},
   {id:'crisper',label:'Crisper',takes:[['Fine detail',[['sharpen',{amount:95,radius:.8}]]],['Clear air',[['haze',{amount:-38}]]],['Strong structure',[['sharpen',{amount:70,radius:3}],['haze',{amount:-16}]]]]},
 ];
-export const covers=(l,p)=>l.type==='image'&&!l.rotation&&l.x<=.5&&l.y<=.5&&l.x+l.width>=p.width-.5&&l.y+l.height>=p.height-.5;
+export const covers=(l,p)=>l.type==='image'&&!l.scene&&!l.rotation&&l.x<=.5&&l.y<=.5&&l.x+l.width>=p.width-.5&&l.y+l.height>=p.height-.5;
 const CLOSER={id:'closer',label:'Closer'};
 /** The directions that make sense for this photo. Moving closer needs a photo that fills the canvas. */
 export const directionsFor=(layer,project)=>layer?.type==='image'&&layer.src&&!layer.locked?[...DIRECTIONS,...(covers(layer,project)&&!layer.mask?.enabled?[CLOSER]:[])].map(({id,label})=>({id,label})):[];

@@ -37,3 +37,9 @@ test('repairs stay out of AI requests, survive AI edits, and end with their phot
   assert.equal(replacePhotoSource(p,'photo',png).layers[0].repairs,undefined);assert.match(toMotion(p).warnings.join(' '),/visible again/);assert.ok(!hasRepairs({type:'image',repairs:[repair({enabled:false})]}));
 });
 test('the instruction names the area and the wish, and only mentions magenta when it is used',()=>{assert.match(repairPrompt('a brick wall',{marked:true}),/magenta area of this photo with: a brick wall\./);assert.doesNotMatch(repairPrompt('',{marked:false}),/magenta/);assert.match(repairPrompt('',{marked:false}),/mask/);});
+test('a simulation cannot hold repairs, and both use project version 3',async()=>{
+  const {validateProject,newLayer}=await import('../src/model.mjs'),{newScene}=await import('../../FluxFX/scenes.mjs'),src='data:image/png;base64,iVBORw0KGgo=',repair={id:'r',x:0,y:0,width:2,height:2,src};
+  const project=layer=>({format:'fluxoto-project',version:3,name:'x',width:10,height:10,background:'#ffffff',layers:[layer]}),kind='smoke';
+  assert.equal(validateProject(project(newLayer('image',{src,repairs:[repair]}))).version,3);assert.equal(validateProject(project(newLayer('image',{src,scene:newScene(kind,{})}))).version,3);
+  assert.throws(()=>validateProject(project({...newLayer('image',{src}),scene:newScene(kind,{}),repairs:[repair]})),/Repairs are supported/);
+});
