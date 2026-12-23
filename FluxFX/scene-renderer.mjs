@@ -12,10 +12,11 @@ export function createScenes({workerURL}){
   const renderer=createSceneRenderer({workerURL});let shown='';
   return{
     // `depth` is gray with white near, `subject` is gray with white on the subject. Both show the whole picture.
-    async draw(scene,{width,height,depth=null,subject=null,signal}){
+    // `source` is the photo itself, for water, which bends and mirrors it. Other scenes ignore it.
+    async draw(scene,{width,height,depth=null,subject=null,source=null,signal}){
       const {camera,near,far}=sceneView(scene,width/height),key=JSON.stringify(sceneGraph(scene));
       if(key!==shown){shown='';await renderer.setProject(sceneProject(scene));shown=key;}
-      const picture=depth||subject?{...(depth?{depth}:{}),...(subject?{mask:subject}:{}),subject:.1,near,far,whiteIsNear:true}:undefined;
+      const behind=scene.kind==='water'?source:null,picture=depth||subject||behind?{...(behind?{source:behind}:{}),...(depth?{depth}:{}),...(subject?{mask:subject}:{}),subject:.1,near,far,whiteIsNear:true}:undefined;
       return renderer.render({time:sceneTime(scene),width,height,camera,...(picture?{picture}:{}),signal});
     },
     dispose:()=>renderer.dispose(),

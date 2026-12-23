@@ -61,6 +61,8 @@ function App(){
     else setSelected(id);setTool('move');};
   const notice=text=>{setMessage(text);clearTimeout(noticeTimer.current);noticeTimer.current=setTimeout(()=>setMessage(''),6000);};
   const commit=(next,before=projectRef.current)=>{if(gesture.current?.type==='photo-paint')cancelGesture();if(!loaded)return false;try{const value=validateProject(typeof next==='function'?next(structuredClone(projectRef.current)):next);if(JSON.stringify(value)===JSON.stringify(before))return true;history.current.past=[...history.current.past.slice(-39),before];history.current.future=[];revision.current++;setProject(value);projectRef.current=value;setHistTick(n=>n+1);return true;}catch(error){notice(error.message);return false;}};
+  // Changes the current state without a step in the history. Waits its turn while something is being dragged.
+  const amend=next=>{if(!loaded||gesture.current)return false;try{const value=validateProject(next(structuredClone(projectRef.current)));revision.current++;setProject(value);projectRef.current=value;return true;}catch(error){notice(error.message);return false;}};
   const cancelGesture=()=>{const g=gesture.current;gesture.current=null;if(g?.type==='photo-paint')setPaintDraft(null);if(g?.before&&g.type!=='photo-paint'&&g.revision===revision.current){setProject(g.before);projectRef.current=g.before;}if(g?.type==='selection')setPixelSelection(g.previous);};
   const undo=()=>{scenes.stop();cancelGesture();const h=history.current;if(!h.past.length)return;h.future.unshift(projectRef.current);const p=h.past.pop();revision.current++;setProject(p);projectRef.current=p;setHistTick(n=>n+1);};
   const redo=()=>{scenes.stop();cancelGesture();const h=history.current;if(!h.future.length)return;h.past.push(projectRef.current);const p=h.future.shift();revision.current++;setProject(p);projectRef.current=p;setHistTick(n=>n+1);};
@@ -78,7 +80,7 @@ function App(){
   useEffect(()=>{if(!loaded||recovery)return;let active=true;setSaved('Saving…');clearTimeout(saveTimer.current);saveTimer.current=setTimeout(()=>Promise.resolve(saveStoredProject(STORAGE,project)).then(()=>{if(active)setSaved('Saved on this device');}).catch(()=>{if(active)setSaved('Save a project file to keep changes');}),350);return()=>{active=false;clearTimeout(saveTimer.current);};},[project,loaded,recovery]);
   useEffect(()=>{document.documentElement.dataset.theme=theme;localStorage.setItem('fluxoto-theme',theme);},[theme]);
   useEffect(()=>{if(!stage.current)return;const measure=()=>{const r=stage.current.getBoundingClientRect();setFit(Math.min((r.width-100)/project.width,(r.height-82)/project.height,1.1));};const observer=new ResizeObserver(measure);observer.observe(stage.current);measure();return()=>observer.disconnect();},[project.width,project.height]);
-  const scenes=useScenes({projectRef,commit,select:id=>{setSelected(id);setTool('move');},notice});
+  const scenes=useScenes({project,projectRef,commit,amend,select:id=>{setSelected(id);setTool('move');},notice});
   const viewScale=useRef(1);viewScale.current=scale*(window.devicePixelRatio||1);const fxDraftRef=useRef(null);fxDraftRef.current=fxDraft;
   const shownTrial=trial?.base===project?trial.project:null;
   const withDraft=input=>{const p=scenes.apply(input),d=fxDraftRef.current;return d?{...p,layers:p.layers.map(l=>l.id===d.id?{...l,fx:d.fx}:l)}:p;};
