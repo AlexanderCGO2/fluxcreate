@@ -6,6 +6,8 @@ import {unpackDepth} from '../../FluxFX/depth.mjs';
 import {drawDepth,drawEffects} from './effect-renderer.mjs';
 const images=new Map();const masks=new WeakMap();
 export function imageFor(src,onLoad){if(!src)return null;let entry=images.get(src);if(!entry){const image=new Image();entry={image,ready:false,promise:null};entry.promise=new Promise(resolve=>{image.onload=()=>{entry.ready=true;resolve(image);onLoad?.();};image.onerror=()=>{resolve(null);onLoad?.();};});image.src=src;images.set(src,entry);if(images.size>500){const first=images.keys().next().value;if(first!==src)images.delete(first);}}return entry.ready?entry.image:null;}
+// A picture that is still being worked on, drawn like any other image under its own name.
+export function holdImage(key,canvas){if(canvas)images.set(key,{image:canvas,ready:true,promise:Promise.resolve(canvas)});else images.delete(key);}
 export async function readyImages(project){const sources=project.layers.flatMap(l=>[l.type==='image'?l.src:null,l.mask?.enabled?l.mask.src:null,l.fx?.depth?.src,...(l.fx?.effects??[]).map(e=>e.enabled&&e.mask?.enabled?e.mask.src:null)]).filter(Boolean);await Promise.all(sources.map(async src=>{imageFor(src);if(!await images.get(src)?.promise)throw Error('An image, mask or depth map could not be decoded. Relink it before exporting.');}));}
 export const RASTER_LIMITS={dimension:8192,pixels:33554432};
 export function boundedRasterSize(width,height){if(!Number.isFinite(width)||!Number.isFinite(height)||width<=0||height<=0)throw Error('Raster dimensions must be positive.');const factor=Math.min(1,RASTER_LIMITS.dimension/width,RASTER_LIMITS.dimension/height,Math.sqrt(RASTER_LIMITS.pixels/(width*height)));return{width:Math.max(1,Math.floor(width*factor)),height:Math.max(1,Math.floor(height*factor))};}
@@ -48,7 +50,9 @@ function drawEffectLayer(ctx,l,{sx,sy,onLoad,effectScale,onEffectsError}){
     ctx.drawImage(picture,0,0,l.width,l.height);
   }finally{if(temporary)temporary.width=temporary.height=1;}
 }
-export function hitLayer(project,x,y){return project.layers.find(l=>{if(!l.visible||l.locked||l.type==='stroke')return false;const cx=x-l.x-l.width/2,cy=y-l.y-l.height/2,a=-l.rotation*Math.PI/180,px=cx*Math.cos(a)-cy*Math.sin(a)+l.width/2,py=cx*Math.sin(a)+cy*Math.cos(a)+l.height/2;return px>=0&&py>=0&&px<=l.width&&py<=l.height;});}
+export function hitLayer(project,x,y){return project.layers.find(l=>{if(!l.visible||l.locked||l.type==='stroke')return false;const cx=x-l.x-l.width/2,cy=y-l.y-l.height/2,a=-l.rotation*Math.PI/180,px=cx*Math.cos(a)-cy*Math.sin(a)+l.width/2,py=cx*Math.sin(a)+cy*Math.cos(a)+l.height/2;return px>=0&&py>=0&&px<=l.width&&py<=l.height&&(!l.scene||covers(l,px,py));});}
+// A simulation spans the whole photo, so a click only counts where it can be seen.
+function covers(l,x,y){const image=imageFor(l.src);if(!image)return false;const w=image.naturalWidth||image.width,h=image.naturalHeight||image.height,c=document.createElement('canvas');c.width=c.height=1;const ctx=c.getContext('2d');ctx.drawImage(image,-x/l.width*w,-y/l.height*h,w,h);return ctx.getImageData(0,0,1,1).data[3]>40;}
 
 function drawLayerContent(ctx,l,onLoad){
     ctx.fillStyle=l.fill;

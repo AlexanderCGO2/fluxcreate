@@ -12,6 +12,9 @@ export async function buildApp(rootURL){
   const fx=path.resolve(suite,'../FluxFX/ai'),modules=path.join(root,'node_modules');
   await build({entryPoints:[path.join(fx,'worker.mjs')],bundle:true,format:'esm',target:'es2022',minify:true,nodePaths:[modules],outfile:path.join(dist,'ai-worker.js')});
   await cp(path.join(modules,'onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.wasm'),path.join(dist,'ai-runtime.wasm'));
+  // Smoke, sparks, water and 3D type, drawn by the FluxEffects engine. Fetched when someone adds or changes one.
+  const haidini=path.resolve(suite,'../Haidini'),three=path.join(haidini,'node_modules/three');
+  await build({entryPoints:{'scene-renderer':path.join(fx,'../scene-renderer.mjs'),'scene-worker':path.join(haidini,'src/engine/simulation.worker.ts')},bundle:true,outdir:dist,format:'esm',target:'es2022',minify:true,alias:{three,'three/addons':path.join(three,'examples/jsm'),zod:path.join(haidini,'node_modules/zod')},define:{'process.env.NODE_ENV':'"production"'}});
   await cp(path.join(fx,'files/sam2.1-tiny-refine-decoder-fp16.onnx'),path.join(dist,'ai-correct.onnx'));
  }
  await cp(path.join(root,'public'),dist,{recursive:true});
