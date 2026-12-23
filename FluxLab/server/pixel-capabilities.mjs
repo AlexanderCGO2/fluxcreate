@@ -1,4 +1,5 @@
-// Models that Vercel documents as accepting a source image at /v1/images/edits. A model name alone is
+// Models that Vercel documents as accepting a source image: image models at /v1/images/edits, language models
+// that draw (Gemini) in a chat message, because the edits address refuses them. A model name alone is
 // insufficient: the live catalog must still offer the model with image output. The catalog's own list of
 // inputs is not used, because it names only text for models the documentation lists here.
 // mask: the documented example sends an area mask to this model. Whether a model obeys one is not
