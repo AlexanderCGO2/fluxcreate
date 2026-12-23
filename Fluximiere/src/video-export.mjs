@@ -21,7 +21,7 @@ export async function drawExactFrame(ctx,project,time,pool,signal,videoFrames){
     if(source>=el.duration)throw Error(`${clip.name} extends beyond its source. Shorten the edit or relink it.`);
     await seekMedia(el,sourceReadTime(source,el.duration),signal);
   }
-  drawFrame(ctx,project,time,pool,{silent:true,videoFrames});
+  drawFrame(ctx,project,time,pool,{silent:true,videoFrames,strict:true});
 }
 export async function exportStill(project,time,signal){
   const canvas=document.createElement('canvas');canvas.width=project.width;canvas.height=project.height;const pool=new MediaPool(),{SequentialVideoFrames}=await import('./sequential-video.mjs'),decoder=new SequentialVideoFrames();

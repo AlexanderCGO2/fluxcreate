@@ -1,0 +1,11 @@
+/* FluxVideo colors for the shared effect stack, and its keyframe controls. */
+.clip-fx{--hover:var(--soft);--selected:var(--accent-soft);--blue:var(--accent);--panel2:var(--soft);--fx-soft:#6b6875;margin:0;padding:14px 18px;border-bottom:0}
+[data-theme=dark] .clip-fx{--fx-soft:#b3b0bd}
+.clip-fx .fx-dial.with-keys{grid-template-columns:minmax(0,1fr) 50px 24px;gap:6px}.clip-fx .fx-key{padding:0;min-height:28px;width:24px;color:var(--fx-soft)}.clip-fx .fx-key[aria-pressed=true]{background:transparent;color:var(--accent)}
+.fx-keys{grid-column:1/-1;display:flex;align-items:center;gap:2px;color:var(--fx-soft);font-size:11px}.fx-keys span{padding-left:4px}.clip-fx .fx-keys button{padding:0;width:26px;min-height:26px}.clip-fx .fx-keys select{width:auto;height:26px;margin-left:4px;font-size:11px}
+.clip-fx .fx-name strong svg{margin-left:6px;color:var(--accent)}.clip-fx .fx-body{padding:4px 8px 8px 12px}.clip-fx input[type=range]{padding:0;background:transparent}
+.fx-look-files{display:flex;flex-direction:column;align-items:flex-start;margin-top:8px}.fx-look-files .fx-save-form{width:100%}
+.timeline-clip.adjustment{background:#efe3c8;color:#7a6231;border-color:#dcc99c}[data-theme=dark] .timeline-clip.adjustment{background:#4a4029;color:#ecd9a8;border-color:#6b5c38}
+.clip-key{position:absolute;bottom:3px;width:7px;height:7px;margin-left:-3.5px;background:#fff;box-shadow:0 0 0 1px #0008;transform:rotate(45deg);pointer-events:none;z-index:2}
+.quality-chip select{font-size:11px;padding:4px 6px;color:var(--text);background:transparent}.quality-chip select:hover{background:var(--soft)}
+.copy-state{display:block;margin:-4px 0 8px 70px;font-size:10px;color:var(--muted)}.copy-state button{font-size:10px;padding:4px 6px;margin-left:-6px;color:var(--accent)}.copy-state progress{width:90px;height:6px;vertical-align:middle;margin-right:6px;accent-color:var(--accent)}

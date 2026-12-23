@@ -1,6 +1,6 @@
 import {validateProject} from './model.mjs';
 import {MEDIA_FILE_BYTES,MEDIA_TOTAL_BYTES} from './local-media.mjs';
-const encoder=new TextEncoder(),MAGIC='FLUXIMIERE-BINARY-1\n',HEADER_LIMIT=4*1024*1024;
+const encoder=new TextEncoder(),MAGIC='FLUXIMIERE-BINARY-1\n',HEADER_LIMIT=64*1024*1024; // Room for lookup tables, up to 2.2 MB each.
 export async function embedProjectMedia(raw){
  const project=validateProject(raw);
  if(project.assets.reduce((n,a)=>n+(a.blob?.size??Math.ceil(a.src.length*.75)),0)>90*1024*1024)throw Error('Flux Exchange text export supports up to 90 MiB of media. Use the FluxVideo project export to preserve larger originals.');
