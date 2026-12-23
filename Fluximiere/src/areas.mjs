@@ -28,8 +28,8 @@ export const areaAt=(area,at)=>settingsAt({settings:area.settings,keyframes:area
 
 // Outlines. One per picture of the footage, as closed loops in 4096ths of the picture. They are tied to the footage, not to the
 // clip, so trims, splits, slips and speed changes keep them in place.
-const toBase64=bytes=>{let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s);};
-const fromBase64=text=>Uint8Array.from(atob(text),c=>c.charCodeAt(0));
+export const toBase64=bytes=>{let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s);};
+export const fromBase64=text=>Uint8Array.from(atob(text),c=>c.charCodeAt(0));
 /** loops: [[x,y,x,y,…],…] with values from 0 to 1. Differences between neighbours are short, so a loop takes about two bytes a point. */
 export function encodeLoops(loops){
   const out=[],put=v=>{let z=v<0?-v*2-1:v*2;while(z>127){out.push(z&127|128);z=Math.floor(z/128);}out.push(z);};
