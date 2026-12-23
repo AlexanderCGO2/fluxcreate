@@ -18,7 +18,9 @@ The video elements are never on the page, so Chrome may refresh their picture on
 
 ## Checks
 
-`node --test tests/frame-time.test.mjs` covers the arithmetic. `pnpm test:frames` builds footage in which each frame carries its own number, then reads the numbers back from exported movies, still images and the monitor. `pnpm test:sync` plays that kind of footage in the editor and compares the picture with the sound clock. Set `FLUXCREATE_TEST_BROWSER=chromium` to use Playwright's Chromium instead of Edge.
+`node --test tests/frame-time.test.mjs` covers the arithmetic. `pnpm test:frames` builds footage in which each frame carries its own number, then reads the numbers back from exported movies, still images and the monitor. `pnpm test:sync` plays that kind of footage in the editor and compares the picture with the sound clock. `pnpm test:export-sync` exports a long clip with effects through the export dialog and compares flashes in the picture with clicks in the sound. Set `FLUXCREATE_TEST_BROWSER=chromium` to use Playwright's Chromium instead of Edge.
+
+**One-minute export, 23 December 2026.** 1920 × 1080 at 30 frames a second, eight cuts of one shot, five effects on every piece (exposure with keyframes, color wheels, glow, vignette, grain), exported as MP4. All 1,800 frames and all 38 flashes and clicks were there. Read back in the browser, sound and picture were 0.0 ms apart from the first to the last. FFmpeg put the sound a constant 6.5 ms later, against 33.3 ms for one frame. The browser was Chromium without a graphics card and without an AAC encoder, so the movie had H.264 picture with Opus sound. The export uses AAC wherever the browser can encode it, and this run does not cover that. A ten-second export at 29.97 frames a second and 640 × 360 gave 0.0 ms as well.
 
 ## Limits
 

@@ -13,6 +13,9 @@ const load=()=>library??=import(new URL('./scene-renderer.js',document.baseURI).
 const newRunner=async()=>(await load()).createScenes({workerURL:new URL('./scene-worker.js',document.baseURI).href});
 const newCanvas=(width,height)=>Object.assign(document.createElement('canvas'),{width,height});
 const free=canvas=>{if(canvas)canvas.width=canvas.height=1;};
+function copyOf(from,canvas){if(canvas.width!==from.width||canvas.height!==from.height){canvas.width=from.width;canvas.height=from.height;}const c=canvas.getContext('2d');c.globalCompositeOperation='copy';c.drawImage(from,0,0);return canvas;}
+/** Two pictures with the same mark have the same pixels. */
+function markOf(data){const words=new Uint32Array(data.buffer,data.byteOffset,data.byteLength>>2);let a=0x811c9dc5,b=0x9e3779b9;for(const w of words){a=Math.imul(a^w,0x01000193);b=Math.imul(b^w,0x85ebca6b)^b>>>13;}return `${a>>>0}/${b>>>0}`;}
 
 export function sceneSize(clip,sx,sy,canvas,detail=1){
   const wide=clip.width*sx,tall=clip.height*sy,scale=Math.min(1,Math.min(LONGEST,Math.max(canvas.width,canvas.height))/Math.max(wide,tall))*detail;
@@ -20,37 +23,53 @@ export function sceneSize(clip,sx,sy,canvas,detail=1){
 }
 export class SceneStage {
   constructor(onChange=()=>{}){this.onChange=onChange;this.items=new Map();this.runners=[];this.disposed=false;}
-  wanted(clip,time,size){const scene=sceneAt(clip.scene,clipSourceTime(clip,time));return {scene,...size,key:JSON.stringify([scene,size.width,size.height]),simulation:simulationKey(scene)};}
+  /** `below` is what a see-through simulation shows: {canvas,mark}, where the mark says whether that picture is still the same. */
+  wanted(clip,time,size,below=null){const scene=sceneAt(clip.scene,clipSourceTime(clip,time));return {scene,...size,below,key:JSON.stringify([scene,size.width,size.height,below?.mark??null]),simulation:simulationKey(scene)};}
   /** The newest finished picture of a clip, or null. `exact` says whether it is the one asked for. */
-  get(clip,time,size){
-    const want=this.wanted(clip,time,size),item=this.item(clip.id);if(item.shown!==want.key&&item.failed!==want.key){item.want=want;this.work(clip.id,item);}
-    return {canvas:item.shown?item.canvas:null,serial:item.serial,exact:item.shown===want.key,problem:item.failed===want.key?item.problem:''};
+  get(clip,time,size,below=null){
+    const want=this.wanted(clip,time,size,below),item=this.item(clip.id);
+    if(item.shown!==want.key&&item.failed!==want.key){
+      // The picture below changes with the next frame, so what is asked for keeps a copy of its own.
+      if(below){const spare=item.want?.below?.canvas??item.spare??newCanvas(1,1);item.spare=null;want.below={...below,canvas:copyOf(below.canvas,spare)};}
+      item.want=want;this.work(clip.id,item);
+    }
+    // Water calculated ahead of its cut, or over other tracks, has not seen this footage. No water is better than the wrong one.
+    return {canvas:item.shown&&item.through===!!below?item.canvas:null,serial:item.serial,exact:item.shown===want.key,problem:item.failed===want.key?item.problem:''};
   }
-  /** Resolves when the picture of this moment is there. */
-  async exact(clip,time,size,signal){
-    const want=this.wanted(clip,time,size),item=this.item(clip.id);
+  /** The picture of this moment, for exports. */
+  async exact(clip,time,size,signal,below=null){
+    const want=this.wanted(clip,time,size,below),item=this.item(clip.id);
     while(item.running)await item.running;
-    if(item.shown!==want.key)await this.paint(clip.id,item,want,signal);
+    if(below||item.shown!==want.key)await this.paint(clip.id,item,want,signal);
+    return {canvas:item.canvas,serial:item.serial};
+  }
+  /** What lies under a see-through simulation, seen through the simulation's own box. */
+  below(clip,picture,project,{width,height},mark){
+    const canvas=this.under??=newCanvas(1,1);if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
+    const c=canvas.getContext('2d');c.setTransform(1,0,0,1,0,0);c.fillStyle=project.background;c.fillRect(0,0,width,height);
+    c.setTransform(width/clip.width,0,0,height/clip.height,width/2,height/2);c.rotate(-clip.rotation*Math.PI/180);c.translate(-clip.x,-clip.y);c.drawImage(picture,0,0,project.width,project.height);
+    return {canvas,mark:mark??markOf(c.getImageData(0,0,width,height).data)};
   }
   /** Start calculating a clip that is about to show, unless one that is showing now will hand its simulation over. */
   prepare(clip,size){
     const {simulation}=this.wanted(clip,clip.start,size);if(this.items.has(clip.id)||this.runners.some(r=>r.simulation===simulation)||this.runners.filter(r=>r.owner).length>=MOST_SIMULATIONS)return;
     this.get(clip,clip.start,size);
   }
-  item(id){if(!this.items.has(id))this.items.set(id,{canvas:null,shown:'',serial:0,want:null,running:null,failed:'',problem:'',cut:null});return this.items.get(id);}
+  item(id){if(!this.items.has(id))this.items.set(id,{canvas:null,shown:'',through:false,serial:0,want:null,spare:null,running:null,failed:'',problem:'',cut:null});return this.items.get(id);}
   work(id,item){
     if(item.running)return;
     item.running=(async()=>{while(item.want&&this.items.get(id)===item){const want=item.want;item.want=null;if(item.shown===want.key)continue;
       try{await this.paint(id,item,want);item.failed='';}catch(error){item.failed=want.key;item.problem=error.message;}
+      if(want.below)item.spare=want.below.canvas;
       if(this.items.get(id)===item)this.onChange();}})().finally(()=>{item.running=null;});
   }
   async paint(id,item,want,signal){
     for(let attempt=0;;attempt++){
       const runner=this.claim(id,want.simulation);
       try{
-        const scenes=await(runner.scenes??=newRunner()),drawn=await scenes.draw(want.scene,{width:want.width,height:want.height,signal});
+        const scenes=await(runner.scenes??=newRunner()),drawn=await scenes.draw(want.scene,{width:want.width,height:want.height,source:want.below?.canvas??null,signal});
         if(this.items.get(id)!==item)return;const canvas=item.canvas??=newCanvas(want.width,want.height);if(canvas.width!==want.width||canvas.height!==want.height){canvas.width=want.width;canvas.height=want.height;}
-        const c=canvas.getContext('2d');c.globalCompositeOperation='copy';c.drawImage(drawn,0,0);item.shown=want.key;item.serial++;return;
+        const c=canvas.getContext('2d');c.globalCompositeOperation='copy';c.drawImage(drawn,0,0);item.shown=want.key;item.through=!!want.below;item.serial++;return;
       }catch(error){
         if(this.items.get(id)!==item)return;this.close(runner);
         // A reset graphics card gets one new start. A calculation that failed would only fail again.
@@ -67,7 +86,7 @@ export class SceneStage {
   close(runner){this.runners=this.runners.filter(r=>r!==runner);runner.scenes?.then(s=>s.dispose(),()=>{});}
   /** Release clips that are no longer on screen. Their simulations wait a while for the next clip. */
   keep(ids){
-    for(const [id,item]of this.items)if(!ids.has(id)){free(item.canvas);free(item.cut?.canvas);this.items.delete(id);const runner=this.runners.find(r=>r.owner===id);if(runner){runner.owner=null;runner.since=performance.now();}}
+    for(const [id,item]of this.items)if(!ids.has(id)){free(item.canvas);free(item.cut?.canvas);free(item.spare);this.items.delete(id);const runner=this.runners.find(r=>r.owner===id);if(runner){runner.owner=null;runner.since=performance.now();}}
     for(const runner of this.runners)if(!runner.owner&&performance.now()-runner.since>IDLE)this.close(runner);
   }
   /** The picture with a followed object taken out, so the object appears in front of the simulation. */
@@ -84,7 +103,7 @@ export class SceneStage {
     const c=canvas.getContext('2d');c.drawImage(picture.canvas,0,0);c.globalCompositeOperation='destination-out';c.filter=`blur(${Math.max(width,height)/1200}px)`;c.drawImage(shape,0,0,width,height);c.filter='none';c.globalCompositeOperation='source-over';
     cut.key=key;cut.serial++;return {...picture,canvas,serial:`cut ${cut.serial}`};
   }
-  dispose(){this.keep(new Set());for(const runner of [...this.runners])this.close(runner);}
+  dispose(){this.keep(new Set());free(this.under);for(const runner of [...this.runners])this.close(runner);}
 }
 /** The footage that shows at this moment and carries an outline: the one on top, when there are several. */
 export const footageOf=(project,assetId,time)=>project.clips.filter(c=>(c.type==='video'||c.type==='image')&&(assetId===undefined||c.assetId===assetId)&&c.opacity>0&&clipShows(c,time,project.fps)).sort((a,b)=>Number(b.track.slice(1))-Number(a.track.slice(1)))[0]??null;

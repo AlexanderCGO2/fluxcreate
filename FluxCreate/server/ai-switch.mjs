@@ -24,7 +24,7 @@ export function readAISwitch(){
  return{on,scope:'computer',locked:false};
 }
 /** The status every studio already shows when AI cannot be used. */
-export const offStatus=()=>readAISwitch().on?undefined:{available:false,reason:AI_OFF};
+export const offStatus=()=>readAISwitch().on?undefined:{available:false,off:true,reason:AI_OFF};
 
 export async function setAISwitch(on){
  const file=switchFile();if(on)return void await rm(file,{force:true});

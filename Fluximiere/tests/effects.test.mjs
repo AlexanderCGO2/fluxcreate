@@ -101,12 +101,13 @@ test('exchange, EDL and the assistant say what they leave out, and never see loo
   assert.deepEqual(applyAICommands(p,[{type:'updateClip',clipId:'a',properties:{name:'n'}}]).clips[0].fx,p.clips[0].fx);
   assert.deepEqual(setSequenceFormat(p,{width:960,height:540}).clips[0].fx,p.clips[0].fx);
 });
-test('depth stays in FluxFoto, and the person is told',async()=>{
-  const depth={src:'data:image/png;base64,AA==',width:2,height:2};
-  assert.throws(()=>validateProject({...createProject(),clips:[makeClip('card',{fx:{version:1,effects:[newEffect('depth-blur')]}})]}),/depth/);
+test('depth comes along from FluxFoto, and an unreadable map falls back to the finished picture',async()=>{
+  const depth={src:'data:image/png;base64,AA==',width:4,height:2};
+  assert.throws(()=>validateProject({...createProject(),clips:[makeClip('card',{fx:{version:1,effects:[newEffect('depth-blur')]}})]}),/footage or a photo/);
   assert.throws(()=>validateProject({...createProject(),clips:[makeClip('card',{fx:{version:1,effects:[newEffect('glow')],depth}})]}),/depth/);
-  const out=await carryPhotoEffects(opened(),{layers:[layer('x',[newEffect('living-light')],{fx:{version:1,effects:[newEffect('living-light')],depth}}),layer('y',[newEffect('depth-blur')],{fx:{version:1,effects:[newEffect('depth-blur')],depth}})]},[],square);
-  assert.ok(out.project.clips.every(c=>!c.fx));assert.ok(out.project.assets.every(a=>a.src===DRAWN));assert.match(out.warnings[0],/^x, y: shown as finished/);
+  const photo={layers:[layer('x',[newEffect('depth-blur')],{fx:{version:1,effects:[newEffect('depth-blur',{settings:{radius:50}})],depth}})]},map=async()=>({values:Float32Array.of(0,.25,.5,1,0,.25,.5,1),width:4,height:2});
+  const out=await carryPhotoEffects(opened(),photo,[],square,map),p=validateProject(out.project);assert.equal(p.assets[0].src,PHOTO);assert.ok(!p.clips[0].fx.depth);assert.equal(p.depths[0].assetId,p.assets[0].id);assert.equal(p.version,6);assert.equal(out.warnings.length,0);
+  const lost=await carryPhotoEffects(opened(),photo,[],square,async()=>{throw Error('broken');});assert.equal(lost.project.assets[0].src,DRAWN);assert.ok(!lost.project.clips[0].fx);assert.match(lost.warnings[0],/^x: shown as finished/);
 });
 test('automatic quality steps down only after a slow second',()=>{
   const play=(watch,fps,seconds,from=0)=>{let changed=0;for(let i=0;i<=fps*seconds;i++)if(watch.saw(from+i,from*1000+i*1000/fps,30))changed++;return changed;};

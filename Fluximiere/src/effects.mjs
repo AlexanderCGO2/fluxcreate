@@ -5,8 +5,10 @@ import {normalizeArea,areaAt,outlineText} from './areas.mjs';
 // Keyframe times count from the clip's own first picture. `fxOffset` is how much of that has been trimmed away,
 // so trims and splits never rewrite or lose a keyframe.
 const EPSILON=1e-6,LIMIT=86400;
-/** Depth belongs to one still picture, so these effects have nothing to work with on a timeline yet. */
+/** These effects do nothing until the footage has depth. */
 export const needsDepth=name=>definition(name)?.needs==='depth';
+/** Depth is measured on footage and photos. */
+export const canHaveDepth=clip=>clip?.type==='video'||clip?.type==='image';
 export const canHaveEffects=clip=>!!clip&&clip.type!=='audio';
 /** Seconds on the keyframe clock of a clip. */
 export const effectTime=(clip,time)=>(clip.fxOffset??0)+(time-clip.start);
@@ -21,7 +23,9 @@ export function normalizeClipEffects(raw,type){
   if(type==='audio')throw Error('Effects belong on picture clips.');
   // Drawing a masked effect over the whole picture would be a wrong result, not a simplified one.
   if(fx.effects.some(e=>e.mask))throw Error('FluxVideo cannot show effects with a painted area yet. Remove the area in FluxFoto, or update FluxCreate.');
-  if(fx.depth||fx.effects.some(e=>needsDepth(e.effect)))throw Error('FluxVideo cannot show depth effects yet. Remove them in FluxFoto, or update FluxCreate.');
+  // In a timeline depth belongs to the footage, in `project.depths`.
+  if(fx.depth)throw Error('This depth map belongs to one photo. Open the FluxFoto project instead.');
+  if(!canHaveDepth({type})&&fx.effects.some(e=>needsDepth(e.effect)))throw Error('Depth effects need footage or a photo.');
   const offset=raw.fxOffset??0;if(typeof offset!=='number'||!Number.isFinite(offset)||Math.abs(offset)>LIMIT)throw Error('Invalid effect timing.');
   if(offset>=0)return offset>EPSILON?{fx,fxOffset:offset}:{fx};
   // The clip was extended to before its first picture. Count from the new start, because keyframe times cannot be negative.
@@ -30,9 +34,9 @@ export function normalizeClipEffects(raw,type){
 }
 
 /** The stack as it looks at one moment: settings resolved, nothing left to animate. */
-export function stackAt(clip,time,fps,{pixelScale=1,outlines=[],sourceTime=0}={}){
+export function stackAt(clip,time,fps,{pixelScale=1,outlines=[],depth=null,sourceTime=0}={}){
   const at=effectTime(clip,time)+EPSILON,frame=Math.round(effectTime(clip,time)*fps);
-  return {version:clip.fx.version,effects:clip.fx.effects.map(entry=>{
+  return {version:clip.fx.version,...(depth?{depth}:{}),effects:clip.fx.effects.map(entry=>{
     const {settings,opacity}=settingsAt(entry,at);
     // Film grain changes with every frame; a still pattern would look like dirt on the lens. The first frame keeps the photo's pattern.
     if(entry.effect==='grain'&&!entry.keyframes.seed)settings.seed=(((settings.seed+frame*7919)%10000)+10000)%10000;
@@ -44,7 +48,7 @@ export function stackAt(clip,time,fps,{pixelScale=1,outlines=[],sourceTime=0}={}
     return {...now,mask:{enabled:true,invert:area.invert,feather:area.feather},area:{shape:area.shape,feather:area.feather,data:area.shape==='outline'?outline?outlineText(outline,sourceTime):'':areaAt(area,at)}};
   })};
 }
-export const showsEffects=clip=>canHaveEffects(clip)&&hasActiveStack(clip.fx);
+export const showsEffects=(clip,depth=false)=>canHaveEffects(clip)&&hasActiveStack(depth&&clip.fx?{...clip.fx,depth}:clip.fx);
 export const hasKeyframes=clip=>!!clip.fx?.effects.some(e=>Object.keys(e.keyframes).length||Object.keys(e.area?.keyframes??{}).length);
 /** Every keyframe of a clip in sequence seconds, for the timeline. */
 export function keyframeTimes(clip){
