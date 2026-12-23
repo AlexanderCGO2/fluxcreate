@@ -25,7 +25,7 @@ export class EffectStage {
   /** Draw one clip's picture with its effects.
    *  picture() returns {image,width,height}. A `version` says the picture is unchanged since the last call; without one it is always read again.
    *  width and height set the detail of the result; x, y, w, h place it in the context. */
-  draw(ctx,clip,{time,fps,picture,version=null,opaque=false,exact=true,pixelScale=1,outlines,depth,sourceTime,width,height,x,y,w,h}){
+  draw(ctx,clip,{time,fps,picture,version=null,opaque=false,exact=true,pixelScale=1,outlines,depth=null,sourceTime,width,height,x,y,w,h}){
     const stack=stackAt(clip,time,fps,{pixelScale,outlines,depth,sourceTime});
     // A graphics reset in the middle of a frame gets one new start.
     for(let attempt=0;;attempt++){
