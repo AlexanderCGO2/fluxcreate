@@ -13,13 +13,16 @@ import {encodeProject} from '../../FluxCreate/shared/browser.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url)),bundle=fileURLToPath(new URL(`../dist/effects-test-${process.pid}.js`,import.meta.url));
 await build({stdin:{contents:"export * from './src/renderer.mjs';export {exportStill} from './src/video-export.mjs';export {effectsSupport} from './src/effect-renderer.mjs';export * from './src/preview-copies.mjs';export {Input,BlobSource,ALL_FORMATS,CanvasSink,Output,WebMOutputFormat,BufferTarget,CanvasSource,Quality,canEncodeVideo} from 'mediabunny';",resolveDir:root},bundle:true,format:'esm',outfile:bundle});
 const script=`/effects-test-${process.pid}.js`;
+const part=process.argv.find(a=>a.startsWith('--part='))?.slice(7),runs=name=>part?part===name:name!=='model';
 const channel=process.env.FLUXCREATE_TEST_BROWSER??'msedge',shots=process.env.FLUXCREATE_TEST_SHOTS;
 const executablePath=process.env.FLUXCREATE_TEST_EXECUTABLE;
-const server=await serve(0),browser=await chromium.launch({...(executablePath?{executablePath}:channel==='chromium'?{}:{channel}),headless:true,args:['--autoplay-policy=no-user-gesture-required']});
+const server=await serve(0),browser=await chromium.launch({...(executablePath?{executablePath}:channel==='chromium'?{}:{channel}),headless:true,args:['--autoplay-policy=no-user-gesture-required',
+ // Chromium treats a worker replaced by the test as a public page, which may not read this computer's own model server.
+ ...(part==='model'?['--disable-features=LocalNetworkAccessChecks']:[])]});
 const page=await browser.newPage({viewport:{width:1600,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
 const failures=[],check=async(name,run)=>{try{const note=await run();console.log('PASS',name,note?`(${note})`:'');}catch(error){failures.push(name);console.log('FAIL',name,'\n    ',error.message.split('\n').slice(0,14).join('\n     '));}};
-// The parts do not depend on each other: --part=picture, copies or panel runs one of them.
-const part=process.argv.find(a=>a.startsWith('--part='))?.slice(7),runs=name=>!part||part===name;
+// The parts do not depend on each other: --part=picture, copies, panel or areas runs one of them.
+// --part=model follows a real shot with the real selection model. It needs FLUX_MODELS (the model files) and FLUX_SHOT (a video), and FLUX_CLICK=across,down.
 const W=320,H=180,FPS=30;
 const key=(time,value,ease='linear')=>({time,value,ease}),stack=(...effects)=>({version:1,effects}),fx=(name,settings,more={})=>newEffect(name,{settings,...more});
 const footage=(src,extra={})=>({id:'src',type:'video',name:'numbers',src,width:W,height:H,duration:4,fps:FPS,...extra});
@@ -156,6 +159,80 @@ try{
   const canvas=page.locator('.monitor-wrap canvas'),hash=()=>canvas.evaluate(c=>c.toDataURL().length+c.toDataURL().slice(-60)),styled=await hash(),button=effects.getByRole('button',{name:'Original'});await button.scrollIntoViewIfNeeded();const box=await button.boundingBox();
   await page.mouse.move(box.x+10,box.y+10);await page.mouse.down();await page.waitForTimeout(100);assert.notEqual(await hash(),styled);await page.mouse.up();await page.waitForTimeout(200);assert.equal(await hash(),styled);
  });
+ }
+
+ // Areas: a disc crosses the picture, and the shot changes on frame 45.
+ const disc=i=>[60+i*3,90+Math.round(Math.sin(i/8)*20)];
+ if(runs('areas')){
+ const moving=await page.evaluate(async()=>{const {api}=fxTest,canvas=document.createElement('canvas');canvas.width=320;canvas.height=180;const x=canvas.getContext('2d'),target=new api.BufferTarget(),output=new api.Output({format:new api.WebMOutputFormat(),target}),video=new api.CanvasSource(canvas,{codec:'vp8',quality:new api.Quality({bitrate:6e6}),keyFrameInterval:1});output.addVideoTrack(video,{frameRate:30});await output.start();
+  for(let i=0;i<60;i++){const g=x.createLinearGradient(0,0,320,180);(i<45?['#305060','#507050']:['#604020','#806040']).forEach((c,k)=>g.addColorStop(k,c));x.fillStyle=g;x.fillRect(0,0,320,180);x.fillStyle='#c02090';x.beginPath();x.arc(60+i*3,90+Math.round(Math.sin(i/8)*20),24,0,7);x.fill();await video.add(i/30,1/30);}video.close();await output.finalize();
+  return new Promise(resolve=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.readAsDataURL(new Blob([target.buffer],{type:'video/webm'}));});});
+ const scene=(clips,extra={})=>validateProject({...sequence(src,clips),duration:2,assets:[{...footage(moving),name:'disc',duration:2}],...extra}),plain=scene([video('shot',0,60,0)]);
+ // Mean brightness at the disc and in the corner farthest from it.
+ const probe=(project,frames)=>page.evaluate(async([p,frames,spots])=>{const out=[];for(let k=0;k<frames.length;k++){const s=await fxTest.still(p,frames[k]/30),[x,y]=spots[k];out.push([fxTest.mean(s,x-8,y-8,16,16),fxTest.mean(s,x<160?280:0,150,30,25)]);}return out;},[project,frames,frames.map(disc)]);
+ const near=(a,b,d,what)=>assert.ok(Math.abs(a-b)<=d,`${what}: ${a} against ${b}`);
+ await check('a shape that moves with keyframes limits an effect, the same in the monitor, a still and a movie',async()=>{
+  const area={shape:'ellipse',feather:20,settings:{x:19,y:50,width:22,height:40,rotation:0},keyframes:{x:[key(0,60/3.2),key(59/30,237/3.2)]}},p=scene([video('shot',0,60,0,{fx:stack({...fx('exposure',{stops:1.5}),area})})]);
+  const frames=[0,20,40],a=await probe(plain,frames),b=await probe(p,frames);frames.forEach((f,k)=>{assert.ok(b[k][0]>a[k][0]+40,`frame ${f}: ${b[k]} against ${a[k]}`);near(b[k][1],a[k][1],.5,`corner on frame ${f}`);});
+  await open(p);await toStart();const worst=[];for(let i=0;i<=20;i++){if(i)await page.keyboard.press('ArrowRight');if(i%5)continue;worst.push(await page.evaluate(async([p,t])=>fxTest.compare(await fxTest.settled(),fxTest.pixels(await fxTest.still(p,t))).max,[p,i/30]));}assert.ok(Math.max(...worst)<=1,`largest differences ${worst}`);
+  const means=await page.evaluate(async p=>{const {frames}=await fxTest.movie(p),out=[];for(let i=0;i<frames.length;i+=6)out.push(fxTest.compare(fxTest.pixels(frames[i]),fxTest.pixels(await fxTest.still(p,i/30))).mean);return out;},p);assert.ok(Math.max(...means)<6,`${means}`);return `monitor within ${Math.max(...worst)} of 255`;
+ });
+ await check('an area turned round, and an area on an adjustment clip, act where they should',async()=>{
+  const area={shape:'box',feather:0,settings:{x:50,y:50,width:30,height:30}},make=(more,on)=>scene(on==='clip'?[video('shot',0,60,0,{fx:stack({...fx('exposure',{stops:1.5}),area:{...area,...more}})})]:[video('shot',0,60,0),makeClip('adjustment',{track:'V3',duration:2,x:W/2,y:H/2,width:W,height:H,fx:stack({...fx('exposure',{stops:1.5}),area:{...area,...more}})})]);
+  const read=p=>page.evaluate(async p=>{const s=await fxTest.still(p,0);return [fxTest.mean(s,150,80,20,20),fxTest.mean(s,280,10,20,20)];},p),base=await read(plain);
+  for(const on of ['clip','adjustment']){const inside=await read(make({},on)),round=await read(make({invert:true},on));assert.ok(inside[0]>base[0]+20&&Math.abs(inside[1]-base[1])<.6,`${on}: ${inside} from ${base}`);assert.ok(round[1]>base[1]+20&&Math.abs(round[0]-base[0])<.6,`${on} turned round: ${round} from ${base}`);}
+ });
+ // Stands in for the model: finds the disc by its colour. Following, cuts and storage are the real code.
+ const stub=`let map=null,key=null;onmessage=async({data:d})=>{if(d.cancel)return;let result=true;if(d.step==='status')result={ready:true,bytes:0,name:'Stand-in',by:'the test',licence:'MIT',device:'cpu'};
+  if(d.step==='look'){await new Promise(r=>setTimeout(r,40));const c=new OffscreenCanvas(256,256),x=c.getContext('2d');x.drawImage(d.bitmap,0,0,256,256);map=x.getImageData(0,0,256,256).data;key=d.key;}
+  if(d.step==='select'){if(key!==d.key)return postMessage({id:d.id,error:'Wrong picture'});const f=Float32Array.from({length:65536},(_,i)=>map[i*4]-map[i*4+1]>90?6:-6);result={guesses:[f.map((v,i)=>i%256<4?6:-6),f,f.map(()=>6)],best:1};}
+  postMessage({id:d.id,result});};`;
+ await page.route('**/ai-worker.js',route=>route.fulfill({contentType:'text/javascript',body:stub}));
+ await page.goto(page.url());await page.locator('.sequence-loading-veil').waitFor({state:'hidden'});
+ const effects=page.getByRole('region',{name:'Effects'}),undo=page.getByRole('button',{name:'Undo'}),where=effects.getByRole('combobox',{name:'Where Exposure applies'});
+ const saved=()=>page.evaluate(()=>new Promise(resolve=>setTimeout(()=>{const r=indexedDB.open('fluxcreate-local');r.onsuccess=()=>{const g=r.result.transaction('projects').objectStore('projects').get('fluximiere-project-v1');g.onsuccess=()=>{r.result.close();resolve(g.result);};};},700)));
+ const areaOf=p=>p.clips[0].fx.effects[0].area,at=async([x,y])=>{const b=await page.locator('.monitor-wrap canvas').boundingBox();return [b.x+x/W*b.width,b.y+y/H*b.height];};
+ await open(scene([video('shot',0,60,0,{fx:stack(fx('exposure',{stops:1.5}))})]));await toStart();await page.getByRole('button',{name:'Clip: shot',exact:true}).click();await effects.locator('.fx-name').first().click();
+ await check('a shape is moved and sized on the monitor, one undo step each',async()=>{
+  await where.selectOption('ellipse');const shape=page.locator('.area-shape');await shape.waitFor();const from=await at([160,90]),to=await at([80,60]);
+  await page.mouse.move(...from);await page.mouse.down();await page.mouse.move(...await at([120,80]),{steps:3});await page.mouse.move(...to,{steps:3});await page.mouse.up();
+  const moved=areaOf(await saved());near(moved.settings.x,25,1,'across');near(moved.settings.y,33.3,1,'down');
+  const handle=await page.locator('.area-handle.wide').boundingBox();await page.mouse.move(handle.x+handle.width/2,handle.y+handle.height/2);await page.mouse.down();await page.mouse.move(...await at([112,60]),{steps:4});await page.mouse.up();
+  near(areaOf(await saved()).settings.width,20,1,'width');await shot('area-shape');await undo.click();near(areaOf(await saved()).settings.width,50,.1,'width after undo');await undo.click();near(areaOf(await saved()).settings.x,50,.1,'across after undo');
+ });
+ await check('a click selects, and the outline follows until the cut',async()=>{
+  await where.selectOption('select');await page.getByRole('group',{name:'Select on the monitor'}).waitFor();await page.mouse.click(...await at(disc(0)));await page.getByText('Click to add or leave out more').waitFor();await shot('area-select');
+  await page.getByRole('button',{name:'Use selection'}).click();await effects.getByText('Outlined on one picture').waitFor();await effects.getByRole('button',{name:'Follow to the end'}).click();await page.getByText('Following stopped at a cut').waitFor({timeout:60000});
+  const p=await saved(),o=p.outlines[0];assert.equal(p.version,4);assert.equal(o.first,0);assert.equal(o.frames.length,45);await shot('area-follow');
+  await page.evaluate(s=>import(s).then(api=>{globalThis.fxStill=api.exportStill;}),script);
+  const frames=[0,15,30,44],read=(p,frames)=>page.evaluate(async([p,frames,spots])=>{const out=[];for(let k=0;k<frames.length;k++){const b=await createImageBitmap(await fxStill(p,frames[k]/30)),c=document.createElement('canvas');c.width=b.width;c.height=b.height;const x=c.getContext('2d');x.drawImage(b,0,0);const mean=(a,b,w,h)=>{const d=x.getImageData(a,b,w,h).data;let s=0;for(let i=0;i<d.length;i+=4)s+=d[i]+d[i+1]+d[i+2];return s/d.length*4/3;},[u,v]=spots[k];out.push([mean(u-14,v-14,28,28),mean(u+30,v-10,10,20),mean(Math.max(0,u-42),v-10,10,20)]);}return out;},[p,frames,frames.map(disc)]);
+  // The stored project keeps footage apart, so the outline is tried on the same edit with its footage.
+  const lit=validateProject({...plain,clips:[{...plain.clips[0],fx:p.clips[0].fx}],outlines:p.outlines}),a=await read(plain,frames),b=await read(lit,frames);
+  frames.forEach((f,k)=>{assert.ok(b[k][0]>a[k][0]+40,`disc on frame ${f}: ${b[k]} from ${a[k]}`);near(b[k][1],a[k][1],2,`ahead of the disc on frame ${f}`);near(b[k][2],a[k][2],2,`behind the disc on frame ${f}`);});return `${o.frames.reduce((s,f)=>s+f.length,0)} characters for 45 pictures`;
+ });
+ await check('fixing after the cut and following back keeps what is on the other side',async()=>{
+  await page.getByRole('button',{name:'Go to end'}).click();await effects.getByRole('button',{name:'Fix here'}).click();await page.getByRole('group',{name:'Select on the monitor'}).waitFor();await page.mouse.click(...await at(disc(59)));
+  await page.getByRole('button',{name:'Use selection'}).click();await effects.getByRole('button',{name:'Follow to the start'}).click();await page.getByText('Following stopped at a cut').waitFor({timeout:60000});await effects.getByText('Outlined for the whole clip').waitFor();
+  const o=(await saved()).outlines[0];assert.equal(o.frames.length,60);assert.equal(new Set(o.frames.slice(45)).size,15);
+ });
+ await check('taking the area away removes its outline, and undo brings both back',async()=>{
+  await where.selectOption('');assert.equal((await saved()).outlines?.length??0,0);await undo.click();const p=await saved();assert.equal(p.outlines.length,1);assert.equal(areaOf(p).shape,'outline');
+ });
+ }
+ if(runs('model')){
+ const {serveModels}=await import('../../Fluxoto/scripts/ai-models.mjs'),models=await serveModels(process.env.FLUX_MODELS);
+ try{await check('the real model selects and follows',async()=>{
+  const data=await fs.readFile(process.env.FLUX_SHOT),url=`data:video/${process.env.FLUX_SHOT.split(".").at(-1)};base64,${data.toString('base64')}`,info=await page.evaluate(async url=>{const input=new fxTest.api.Input({source:new fxTest.api.BlobSource(await (await fetch(url)).blob()),formats:fxTest.api.ALL_FORMATS}),t=await input.getPrimaryVideoTrack(),out={width:t.displayWidth,height:t.displayHeight,duration:await input.computeDuration(),fps:(await t.computePacketStats()).averagePacketRate};input.dispose();return out;},url);
+  await page.route('**/ai-worker.js',async route=>route.fulfill({contentType:'text/javascript',body:models.rewrite(await fs.readFile(`${root}dist/ai-worker.js`,'utf8'))}));
+  const duration=Math.round(info.duration*info.fps)/info.fps,shotProject=validateProject({...createProject(),width:info.width,height:info.height,fps:Math.round(info.fps),duration,name:'Following',assets:[{id:'src',type:'video',name:'shot',src:url,...info,duration,fps:Math.round(info.fps)}],clips:[makeClip('video',{id:'shot',name:'shot',assetId:'src',start:0,duration,x:info.width/2,y:info.height/2,width:info.width,height:info.height,muted:true,fx:stack({...fx('exposure',{stops:-2.5}),area:{shape:'ellipse'}})})]});
+  await page.goto(page.url());await page.locator('.sequence-loading-veil').waitFor({state:'hidden'});await open(shotProject);await toStart();await page.getByRole('button',{name:'Clip: shot',exact:true}).click();
+  const effects=page.getByRole('region',{name:'Effects'}),[across,down]=process.env.FLUX_CLICK.split(',').map(Number);await effects.locator('.fx-name').first().click();await effects.getByRole('combobox',{name:'Where Exposure applies'}).selectOption('select');
+  await shot('model-ask');await page.getByRole('button',{name:'Download'}).click();await page.getByText('Studying the picture').waitFor({timeout:120000});const b=await page.locator('.monitor-wrap canvas').boundingBox();let began=Date.now();await page.mouse.click(b.x+b.width*across,b.y+b.height*down);
+  await page.getByText('Click to add or leave out more').waitFor({timeout:300000});const first=Date.now()-began;await page.getByRole('button',{name:'Larger',exact:true}).click();await shot('model-select');await page.getByRole('button',{name:'Use selection'}).click();
+  if(process.env.FLUX_THEME==='dark')await page.getByRole('button',{name:"Switch to dark appearance"}).click();
+  await effects.getByRole('button',{name:'Inside the area'}).click();began=Date.now();await effects.getByRole('button',{name:'Follow to the end'}).click();await effects.getByText(/Following: 1 of/).waitFor({timeout:300000});await shot('model-following');await effects.getByText('Outlined for the whole clip').waitFor({timeout:1500000});await shot('model-done');
+  return `first selection ${(first/1000).toFixed(0)} s, following ${((Date.now()-began)/1000).toFixed(0)} s for ${Math.round(info.duration*info.fps)-1} pictures`;
+ });}finally{await models.close();}
  }
  await check('no page errors',()=>assert.deepEqual(errors,[]));
  if(runs('picture'))await check('without WebGL 2 the edit stays usable and export refuses instead of dropping the look',async()=>{

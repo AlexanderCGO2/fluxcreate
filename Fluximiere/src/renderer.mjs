@@ -74,7 +74,7 @@ function drawGraphic(ctx,clip){
   }else{ctx.fillStyle=clip.color;ctx.fillRect(x,y,clip.width,clip.height);}
 }
 /** The area a graphic really covers. Text may reach outside its own box. */
-function graphicSize(clip){
+export function graphicSize(clip){
   if(clip.type!=='title')return [clip.width,clip.height];
   return [clip.width+48,Math.max(clip.height,clip.text.split('\n').length*clip.fontSize*1.12+clip.fontSize*.5)+48];
 }
@@ -89,7 +89,7 @@ export function drawFrame(ctx,project,time,pool,{playing=false,speed=1,silent=fa
     if(!stage||!showsEffects(clip))return false;
     // There is no use in more pixels than the frame or the footage has.
     const most=Math.max(ctx.canvas.width,ctx.canvas.height,options.long??0),wide=options.w*sx,tall=options.h*sy,size=Math.min(1,most/Math.max(wide,tall))*detail;
-    try{stage.draw(ctx,clip,{time,fps,exact:!playing||strict,...options,width:Math.max(1,Math.round(wide*size)),height:Math.max(1,Math.round(tall*size))});return true;}
+    try{stage.draw(ctx,clip,{time,fps,outlines:project.outlines,sourceTime:clipSourceTime(clip,time),exact:!playing||strict,...options,width:Math.max(1,Math.round(wide*size)),height:Math.max(1,Math.round(tall*size))});return true;}
     catch(error){if(strict)throw error;problem=error.message;return false;}
   };
   const active=new Set(),assets=new Map(project.assets.map(a=>[a.id,a]));const ordered=[...project.clips].sort((a,b)=>Number(a.track.slice(1))-Number(b.track.slice(1)));

@@ -1,4 +1,5 @@
 import {normalizeStack,settingsAt,hasActiveStack,newEffect,definition} from '../../FluxFX/format.mjs';
+import {normalizeArea,areaAt,outlineText} from './areas.mjs';
 
 // Effects on timeline clips. The stack itself is the shared FluxFX format, so a look from a photo opens unchanged.
 // Keyframe times count from the clip's own first picture. `fxOffset` is how much of that has been trimmed away,
@@ -14,7 +15,9 @@ export const trimEffects=(clip,seconds)=>clip.fx?{...clip,fxOffset:(clip.fxOffse
 
 export function normalizeClipEffects(raw,type){
   if(raw.fx==null)return {};
-  const fx=normalizeStack(raw.fx);if(!fx)return {};
+  const stack=normalizeStack(raw.fx);if(!stack)return {};
+  const areas=new Map(raw.fx.effects.map((e,i)=>[stack.effects[i]?.id,normalizeArea(e.area)])),fx={...stack,effects:stack.effects.map(e=>areas.get(e.id)?{...e,area:areas.get(e.id)}:e)};
+  if(type!=='video'&&type!=='image'&&fx.effects.some(e=>e.area?.shape==='outline'))throw Error('An outline needs footage or a photo.');
   if(type==='audio')throw Error('Effects belong on picture clips.');
   // Drawing a masked effect over the whole picture would be a wrong result, not a simplified one.
   if(fx.effects.some(e=>e.mask))throw Error('FluxVideo cannot show effects with a painted area yet. Remove the area in FluxFoto, or update FluxCreate.');
@@ -22,11 +25,12 @@ export function normalizeClipEffects(raw,type){
   const offset=raw.fxOffset??0;if(typeof offset!=='number'||!Number.isFinite(offset)||Math.abs(offset)>LIMIT)throw Error('Invalid effect timing.');
   if(offset>=0)return offset>EPSILON?{fx,fxOffset:offset}:{fx};
   // The clip was extended to before its first picture. Count from the new start, because keyframe times cannot be negative.
-  return {fx:offset<-EPSILON?{...fx,effects:fx.effects.map(e=>({...e,keyframes:Object.fromEntries(Object.entries(e.keyframes).map(([key,list])=>[key,list.map(k=>({...k,time:k.time-offset}))]))}))}:fx};
+  const later=keyframes=>Object.fromEntries(Object.entries(keyframes).map(([key,list])=>[key,list.map(k=>({...k,time:k.time-offset}))]));
+  return {fx:offset<-EPSILON?{...fx,effects:fx.effects.map(e=>({...e,keyframes:later(e.keyframes),...(e.area?{area:{...e.area,keyframes:later(e.area.keyframes)}}:{})}))}:fx};
 }
 
 /** The stack as it looks at one moment: settings resolved, nothing left to animate. */
-export function stackAt(clip,time,fps,{pixelScale=1}={}){
+export function stackAt(clip,time,fps,{pixelScale=1,outlines=[],sourceTime=0}={}){
   const at=effectTime(clip,time)+EPSILON,frame=Math.round(effectTime(clip,time)*fps);
   return {version:clip.fx.version,effects:clip.fx.effects.map(entry=>{
     const {settings,opacity}=settingsAt(entry,at);
@@ -34,14 +38,17 @@ export function stackAt(clip,time,fps,{pixelScale=1}={}){
     if(entry.effect==='grain'&&!entry.keyframes.seed)settings.seed=(((settings.seed+frame*7919)%10000)+10000)%10000;
     // Sharpen is measured in pixels of the original footage, also when a smaller copy is showing.
     if(entry.effect==='sharpen')settings.radius*=pixelScale;
-    return {...entry,settings,opacity,keyframes:{}};
+    const {area,...rest}=entry,now={...rest,settings,opacity,keyframes:{}};if(!area)return now;
+    // The engine only needs to know that there is a mask. The renderer draws it from `area`.
+    const outline=area.shape==='outline'?outlines.find(o=>o.id===area.outline):null;
+    return {...now,mask:{enabled:true,invert:area.invert,feather:area.feather},area:{shape:area.shape,feather:area.feather,data:area.shape==='outline'?outline?outlineText(outline,sourceTime):'':areaAt(area,at)}};
   })};
 }
 export const showsEffects=clip=>canHaveEffects(clip)&&hasActiveStack(clip.fx);
-export const hasKeyframes=clip=>!!clip.fx?.effects.some(e=>Object.keys(e.keyframes).length);
+export const hasKeyframes=clip=>!!clip.fx?.effects.some(e=>Object.keys(e.keyframes).length||Object.keys(e.area?.keyframes??{}).length);
 /** Every keyframe of a clip in sequence seconds, for the timeline. */
 export function keyframeTimes(clip){
-  const times=new Set((clip.fx?.effects??[]).flatMap(e=>Object.values(e.keyframes).flat().map(k=>Math.round(k.time*1e6)/1e6)));
+  const times=new Set((clip.fx?.effects??[]).flatMap(e=>[...Object.values(e.keyframes),...Object.values(e.area?.keyframes??{})].flat().map(k=>Math.round(k.time*1e6)/1e6)));
   return [...times].sort((a,b)=>a-b).map(t=>clip.start+t-(clip.fxOffset??0)).filter(t=>t>=clip.start-EPSILON&&t<=clip.start+clip.duration+EPSILON);
 }
 
@@ -67,11 +74,11 @@ export const editSetting=(entry,key,value,at,fps)=>entry.keyframes[key]?setKeyfr
 export const stepKeyframe=(entry,key,at,fps,direction)=>(direction<0?(entry.keyframes[key]??[]).findLast(k=>k.time<at-.5/fps):(entry.keyframes[key]??[]).find(k=>k.time>at+.5/fps))??null;
 
 /** What the assistant may read: names and summaries, never lookup-table data. */
-export function describeClipEffects(clip){return clip.fx.effects.map(e=>({effect:definition(e.effect,e.version).label,on:e.enabled,summary:definition(e.effect,e.version).say(e.settings),animated:Object.keys(e.keyframes)}));}
+export function describeClipEffects(clip){return clip.fx.effects.map(e=>({effect:definition(e.effect,e.version).label,on:e.enabled,summary:definition(e.effect,e.version).say(e.settings),...(e.area?{only:`${e.area.invert?'outside':'inside'} ${{ellipse:'an ellipse',box:'a rectangle',outline:'an outlined object'}[e.area.shape]}`}:{}),animated:Object.keys(e.keyframes)}));}
 
 // Look files. A look never carries painted areas, because those belong to one picture.
 const LOOK_FORMAT='flux-look';
-const cleanLook=(name,effects)=>({name:String(name||'Imported look').trim().slice(0,60)||'Imported look',effects:normalizeStack({version:1,effects:effects.map(({mask,author,note,...e})=>({...e,id:newEffect(e.effect).id}))}).effects.map(({id,mask,author,note,...e})=>e)});
+const cleanLook=(name,effects)=>({name:String(name||'Imported look').trim().slice(0,60)||'Imported look',effects:normalizeStack({version:1,effects:effects.map(({mask,area,author,note,...e})=>({...e,id:newEffect(e.effect).id}))}).effects.map(({id,mask,author,note,...e})=>e)});
 export const encodeLook=look=>JSON.stringify({format:LOOK_FORMAT,version:1,name:look.name,effects:look.effects},null,1);
 /** Reads a look file, or collects the looks used in a FluxFoto project. */
 export function readLookFile(text,fileName=''){
