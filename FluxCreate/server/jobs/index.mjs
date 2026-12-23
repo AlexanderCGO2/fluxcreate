@@ -49,13 +49,13 @@ export function withJobs(lab,{store,now=()=>Date.now(),hosted=false,durable=true
   if(job.result)return job.result;
   if(job.state==='completed')throw refuse('This request finished, but its stored result has expired. It was not sent again.',410,'uncertain');
   if(job.state==='rejected')throw refuse('The provider refused this request, so it was not charged. Start a new request to try again.',409,'rejected');
-  if(job.state==='submitted')throw refuse('This request was already sent and is still being processed. It was not sent again.',409,'uncertain');
+  if(job.state==='submitted')throw Object.assign(refuse('This request was already sent and is still being processed. It was not sent again.',409,'uncertain'),{pending:true});
   throw refuse('This request was already sent and may have been charged. It will not be sent again.',409,'uncertain');
  }
- function refuseLimit({blocked,limits,spent},estimate){
+ function refuseLimit({blocked,limits,spent},estimate,started){
   const cost=(estimate.basis==='assumed'?'This model has no published price, so it is counted as ':'This request could cost up to ')+formatUsd(estimate.usd);
   const reason=blocked==='perRequest'?`above your ${formatUsd(usd(limits.perRequest))} limit for one request`:blocked==='day'?`and ${formatUsd(usd(spent.day))} of your ${formatUsd(usd(limits.day))} limit for 24 hours is already used`:`and ${formatUsd(usd(spent.month))} of your ${formatUsd(usd(limits.month))} limit for 30 days is already used`;
-  return refuse(`${cost}, ${reason}. Nothing was sent. You can change limits in FluxLab under Spending.`,402,'rejected');
+  return refuse(`${cost}, ${reason}. ${started?'The next step was not sent. The steps already sent stay counted.':'Nothing was sent.'} You can change limits in FluxLab under Spending.`,402,started?'uncertain':'rejected');
  }
  async function saved(db,change){for(const wait of [0,150,600]){if(wait)await new Promise(resolve=>setTimeout(resolve,wait));try{await db.settle(change);return true;}catch{}}return false;}
 
@@ -63,34 +63,46 @@ export function withJobs(lab,{store,now=()=>Date.now(),hosted=false,durable=true
   if(!plain(body))return lab[method](body,options);
   const {job:envelope,...input}=body;
   if(envelope!==undefined&&(!plain(envelope)||Object.keys(envelope).some(key=>!['id','approvedAt'].includes(key))||envelope.id!==undefined&&!UUID.test(envelope.id)))return Promise.reject(refuse('Include a valid AI job ID.',400,'rejected'));
-  const {signal,connection,app='fluxlab',jobId}=options,given=[input.requestId,envelope?.id,jobId].find(value=>typeof value==='string'&&UUID.test(value));
+  const {signal,connection,app='fluxlab',jobId,stopWithSignal=false}=options,given=[input.requestId,envelope?.id,jobId].find(value=>typeof value==='string'&&UUID.test(value));
   const id=(given||randomUUID()).toLowerCase(),owner=ownerOf(connection,kind||input.kind),key=owner+':'+id,fingerprint=sha(JSON.stringify([method,canonical(input)]));
   const running=active.get(key);
   if(running)return running.fingerprint===fingerprint?running.promise.then(structuredClone):Promise.reject(refuse('This request ID already belongs to a different request. Start a new one.',409,'uncertain'));
   const controller=new AbortController(),task={fingerprint,controller,submitted:false};
-  // Before sending, leaving the page still cancels. Afterwards the money may be spent, so the job continues.
-  const leave=()=>{if(!task.submitted)controller.abort();};if(signal?.aborted)controller.abort();else signal?.addEventListener('abort',leave,{once:true});
+  // Before sending, leaving the page still cancels. Afterwards the money may be spent, so the job continues,
+  // unless the caller is a program that owns the wait and asked to stop with its own signal.
+  const leave=()=>{if(!task.submitted||stopWithSignal)controller.abort();};if(signal?.aborted)controller.abort();else signal?.addEventListener('abort',leave,{once:true});
   task.promise=perform().finally(()=>{active.delete(key);signal?.removeEventListener('abort',leave);});active.set(key,task);keepAlive(task.promise.catch(()=>{}));return task.promise.then(structuredClone);
 
   async function perform(){
    const db=await opened(),known=await guarded(()=>current(db,owner,id));if(known)return replay(known,fingerprint);
-   const approvedAt=approvalTime(envelope?.approvedAt,now());let claiming,refusal,existing,model;
+   const approvedAt=approvalTime(envelope?.approvedAt,now());let claiming,refusal,existing,model,held=0;
    const beforeSubmit=details=>claiming=(async()=>{
-    model=details.model;const request=details.request,estimate=estimateCost({...request,kind:kind||request.kind,...(details.sent?{prompt:details.sent}:{})},model),{prompt,model:requested,kind:_kind,image:_image,requestId:_id,expectedConnectionScope:_scope,...settings}=request;
+    model=details.model;const request=details.request,estimate=estimateCost({...request,kind:kind||request.kind,...(details.sent?{prompt:details.sent}:{})},model);
+    if(task.submitted)return nextStep(details,estimate);
+    const {prompt,model:requested,kind:_kind,image:_image,requestId:_id,expectedConnectionScope:_scope,...settings}=request;
     const record={app,kind:kind||request.kind,operation:operationOf(method),model:{requested},prompt,settings,createdAt:new Date(now()).toISOString(),cost:{basis:estimate.basis},...(approvedAt?{approval:{kind:'person',at:approvedAt,scope:'one-request'}}:{}),...(input.referenceImage||input.image?{sourceSha256:sha(input.referenceImage||input.image)}:{})};
     let claim;try{claim=await db.claim({owner,id,fingerprint,record,micros:Math.ceil(estimate.usd*1e6),now:now()});}catch{throw refusal=refuse('This request could not be recorded. Nothing was sent.',503,'rejected');}
     if(claim.existing){existing=claim.existing;throw refusal=refuse('This request was already sent.',409,'uncertain');}
     if(claim.blocked)throw refusal=refuseLimit(claim,estimate);
-    task.submitted=true;
+    task.submitted=true;held=Math.ceil(estimate.usd*1e6);
    })();
+   /** A job may need several provider requests. Finished steps count what they used; the next one is reserved on top. */
+   async function nextStep({usage},estimate){
+    const used=usageCost(usage,model),spent=used===undefined?held:Math.round(used*1e6),micros=spent+Math.ceil(estimate.usd*1e6);
+    let check;try{check=await db.reserve({owner,id,micros,now:now()});}catch{throw refusal=refuse('The next step could not be recorded, so it was not sent. The steps already sent stay counted.',503,'uncertain');}
+    if(check.blocked){held=spent;throw refusal=refuseLimit(check,{...estimate,usd:usd(micros)},true);}held=micros;
+   }
    let result;
    try{result=await (options.call?options.call(input,{connection,signal:controller.signal,beforeSubmit,approvedAt}):lab[method](input,{connection,signal:controller.signal,beforeSubmit,approvedAt}));}
    catch(error){
-    await claiming?.catch(()=>{});if(existing)return replay(existing,fingerprint);if(refusal)throw refusal;
+    await claiming?.catch(()=>{});if(existing)return replay(existing,fingerprint);
+    if(refusal){if(task.submitted)await saved(db,{owner,id,state:'failed',micros:held,record:{error:refusal.message.slice(0,500),completedAt:new Date(now()).toISOString()}});throw refusal;}
     const failure=error instanceof Error?error:new LabError('The AI request failed.',502);
     if(!task.submitted){failure.outcome='rejected';throw failure;}
     failure.outcome=failure.outcome==='rejected'?'rejected':'uncertain';
-    await saved(db,{owner,id,state:failure.outcome,record:{error:String(failure.message).slice(0,500),completedAt:new Date(now()).toISOString()},...(failure.outcome==='rejected'?{micros:0}:{})});throw failure;
+    // A provider that answered was paid for what it used, even when the answer could not be accepted.
+    const paid=failure.outcome==='rejected'?undefined:usageCost(failure.usage,model);
+    await saved(db,{owner,id,state:paid===undefined?failure.outcome:'failed',record:{error:String(failure.message).slice(0,500),completedAt:new Date(now()).toISOString(),...(paid===undefined?{}:{cost:{basis:'usage'}})},...(failure.outcome==='rejected'?{micros:0}:paid===undefined?{}:{micros:Math.round(paid*1e6)})});throw failure;
    }
    const time=now(),completedAt=new Date(time).toISOString(),expires=time+RESULT_TTL;
    if(method==='startVideo'){if(!await saved(db,{owner,id,state:'running',record:{resultUntil:new Date(expires).toISOString()},result,expires}))result={...result,warnings:[...(result.warnings||[]),'This video job could not be saved in your history. Keep this page open until it finishes.']};return result;}
@@ -135,9 +147,15 @@ export function withJobs(lab,{store,now=()=>Date.now(),hosted=false,durable=true
  };
  const info={durable,storage:!durable?'temporary':hosted?'database':'computer'};
  function ownersOf(connection){return[...new Set([ownerOf(connection),ownerOf(connection,'music')])];}
- /** Record and limit an editor's own planner. It must announce its model and full prompt through beforeSubmit. */
+ /** Record and limit a planner that talks to the provider itself. It must announce every request through
+  * beforeSubmit: the model, the text sent, the allowed output, tokens for attached media, and usage so far. */
  const plan=(body,{plan:ask,...options}={})=>run('plan','text',body,{...options,call:async(input,given)=>{
-  let sent;const answer=await ask(input,{...given,beforeSubmit:async({model:id,prompt,maxOutputTokens})=>{const {models}=await lab.models({signal:given.signal});sent=id;await given.beforeSubmit({request:{kind:'text',model:id,prompt:String(input.intent||'').slice(0,2000),maxOutputTokens},sent:prompt,model:models.find(item=>item.id===id)});}});
+  let sent;const title=String(input.intent||input.brief||input.plan?.music?.concept||'Planning request').slice(0,2000);
+  const answer=await ask(input,{...given,beforeSubmit:async({model:id,prompt,maxOutputTokens,mediaTokens,usage})=>{
+   // Without a catalog there is no price, so the request is counted at the assumed amount.
+   const {models}=await lab.models({signal:given.signal}).catch(()=>({models:[]}));sent=id;
+   await given.beforeSubmit({request:{kind:'text',model:id,prompt:title,maxOutputTokens,...(mediaTokens?{mediaTokens}:{})},sent:prompt,model:models.find(item=>item.id===id),usage});
+  }});
   return{...answer,kind:'text',model:answer.routing?.model||sent};
  }});
  return{...lab,jobs,plan,
@@ -158,4 +176,10 @@ export function createJobLab({hosted=false,lab=createLabService(),env=process.en
  // A cloud function has no lasting disk. Without a database its records live only as long as the instance.
  const target=url?{url}:hosted?{file:':memory:'}:{file};
  return withJobs(lab,{store:()=>sharedStore(target),hosted,durable:!!url||!hosted,...options});
+}
+
+/** Ask a planning service through the job records. An injected test service that pays nobody is called directly. */
+export function askRecorded(lab,{recorded,ask,app},body,options={}){
+ if(recorded&&lab.plan)return lab.plan(body,{...options,app,plan:ask});
+ const {job:_job,...input}=body;return ask(input,options);
 }

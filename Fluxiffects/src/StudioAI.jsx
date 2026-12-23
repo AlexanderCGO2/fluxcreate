@@ -1,5 +1,6 @@
 import {RoutingProvenance} from '../../FluxCreate/shared/RoutingProvenance.jsx';
 import {apiURL} from '../../FluxCreate/shared/hosting.mjs';
+import {sendAI} from '../../FluxCreate/shared/ai-request.mjs';
 import {subscribeConnectionChanges} from '../../FluxCreate/shared/connection-events.mjs';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Sparkles, X, ArrowUp, Square, ChevronDown, Layers, WandSparkles, MessageCircle, Plus, RefreshCw, Play, Pause, Check, AlertCircle, FileText, CheckCheck } from 'lucide-react';
@@ -37,8 +38,8 @@ export function StudioAI({ project, selectedId, time, onClose, onBrief, onReview
     setIntent('');setPreferenceIds([]);setError('');setBusy(true);setMessages(m=>[...m,{role:'user',text:prompt,context:[preferences.length?`${preferences.length} selected rule${preferences.length===1?'':'s'}`:'',variations===3?'3 directions':''].filter(Boolean).join(' · ')}]);
     abort.current=new AbortController();
     try {
-      const response=await fetch(apiURL('fluxiffects','/ai/plan'),{method:'POST',headers:{'Content-Type':'application/json'},signal:abort.current.signal,body:JSON.stringify({project:projectForAI(project),selection:selection?[selection.id]:[],scope:requestMode==='create'?'composition':selection?scope:'composition',intent:prompt,mode:requestMode,time,brief,preferences,variations})});
-      const result=await response.json();if(!response.ok)throw new Error(result.error || 'The request could not be completed.');
+      const {response,result}=await sendAI('fluxiffects','/ai/plan',{project:projectForAI(project),selection:selection?[selection.id]:[],scope:requestMode==='create'?'composition':selection?scope:'composition',intent:prompt,mode:requestMode,time,brief,preferences,variations},{signal:abort.current.signal});
+      if(!response.ok)throw new Error(result.error || 'The request could not be completed.');
       if(!mounted.current)return;
       if(result.explanation && (!result.proposal?.commands?.length || requestMode==='explain')) setMessages(m=>[...m,{role:'assistant',routing:result.routing,text:result.explanation}]);
       else if(result.proposal?.commands?.length){setLastProposal(result);setMessages(m=>[...m,{role:'assistant',routing:result.routing,text:result.alternatives?.length===3?'Three editable directions are ready. Compare them and choose the one you want to apply.':result.proposal.summary,review:true}]);onReview(result);}
