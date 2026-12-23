@@ -1,13 +1,15 @@
 import {FX_BLENDS,activeEffects} from './format.mjs';
 import {curveTable} from './curves.mjs';
 import {lutTable} from './lut.mjs';
+import {depthTable} from './depth.mjs';
 import {VERTEX,EFFECT_SHADERS,TOOL_SHADERS} from './shaders.mjs';
 
 const TILE=1024,WHOLE=4194304,SOURCE_PIXELS=100663296,POOL_PIXELS=25165824;
 const fit=(w,h,edge)=>{const f=Math.min(1,edge/Math.max(w,h));return[Math.max(1,Math.round(w*f)),Math.max(1,Math.round(h*f))];};
 // Every spread is a share of the picture's long edge, so a fitted preview and a full export agree.
 const spread=size=>.002+.03*(size/100)**1.6;
-const CHAINS={glow:e=>[1,2.6,6].map(k=>spread(e.settings.size)*k),halation:e=>[spread(e.settings.size)*.7],haze:()=>[.05]};
+const CHAINS={glow:e=>[1,2.6,6].map(k=>spread(e.settings.size)*k),halation:e=>[spread(e.settings.size)*.7],haze:()=>[.05],'depth-haze':()=>[.05]};
+const DEPTH_EDGE=2048;
 
 // Preview and export run the same shaders. A large export only differs in being drawn in tiles.
 export function createEngine({canvas=null}={}){
@@ -15,7 +17,7 @@ export function createEngine({canvas=null}={}){
   const gl=surface.getContext('webgl2',{antialias:false,depth:false,alpha:true,premultipliedAlpha:true,powerPreference:'high-performance'});
   if(!gl)return{supported:false,reason:'This browser does not offer WebGL 2.',dispose(){}};
   if(!gl.getExtension('EXT_color_buffer_float')&&!gl.getExtension('EXT_color_buffer_half_float'))return{supported:false,reason:'This graphics card cannot draw 16-bit color.',dispose(){gl.getExtension('WEBGL_lose_context')?.loseContext();}};
-  const maxTexture=gl.getParameter(gl.MAX_TEXTURE_SIZE),programs=new Map(),sources=new Map(),masks=new Map(),tables=new Map(),pool=[];
+  const maxTexture=gl.getParameter(gl.MAX_TEXTURE_SIZE),programs=new Map(),sources=new Map(),masks=new Map(),depths=new Map(),tables=new Map(),pool=[];
   let lost=false,scratch=null;
   surface.addEventListener('webglcontextlost',e=>{e.preventDefault();lost=true;});
 
@@ -40,10 +42,10 @@ export function createEngine({canvas=null}={}){
   function draw(name,input,out,o={}){
     const p=program(name);gl.useProgram(p.p);gl.bindFramebuffer(gl.FRAMEBUFFER,out?.frame??null);gl.viewport(0,o.y??0,out?.w??o.w,out?.h??o.h);
     const bind=(unit,key,texture,kind=gl.TEXTURE_2D)=>{const place=p.at(key);if(place===null)return;gl.uniform1i(place,unit);gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(kind,texture??null);};
-    bind(0,'prev',input);(o.low??[]).forEach((t,i)=>bind(1+i,'low'+i,t));bind(4,'table',o.table);bind(5,'mask',o.mask?.texture);bind(6,'cube',o.cube,gl.TEXTURE_3D);
+    bind(0,'prev',input);(o.low??[]).forEach((t,i)=>bind(1+i,'low'+i,t));bind(4,'table',o.table);bind(5,'mask',o.mask?.texture);bind(6,'cube',o.cube,gl.TEXTURE_3D);bind(7,'depth',o.depth);
     gl.uniform4fv(p.at('rect'),o.rect??[0,0,1,1]);gl.uniform2fv(p.at('step1'),o.step??[0,0]);gl.uniform2fv(p.at('full'),o.full??[1,1]);
     gl.uniform1f(p.at('lod'),o.lod??0);gl.uniform1f(p.at('aspect'),o.aspect??1);gl.uniform1f(p.at('opacity'),o.opacity??1);gl.uniform1f(p.at('blend'),o.blend??0);
-    gl.uniform1f(p.at('hasMask'),o.mask?1:0);gl.uniform1f(p.at('invertMask'),o.mask?.invert?1:0);gl.uniform1f(p.at('lumaMask'),o.mask?.luma?1:0);
+    gl.uniform1f(p.at('hasDepth'),o.depth?1:0);gl.uniform1f(p.at('hasMask'),o.mask?1:0);gl.uniform1f(p.at('invertMask'),o.mask?.invert?1:0);gl.uniform1f(p.at('lumaMask'),o.mask?.luma?1:0);
     gl.uniform1fv(p.at('s'),Float32Array.from({length:12},(_,i)=>o.s?.[i]??0));gl.drawArrays(gl.TRIANGLES,0,3);
   }
 
@@ -77,6 +79,17 @@ export function createEngine({canvas=null}={}){
     masks.set(id,{texture,width,height,luma:channel==='luma'});while(masks.size>48)removeMask(masks.keys().next().value);}
   function removeMask(id){const m=masks.get(id);if(m){gl.deleteTexture(m.texture);masks.delete(id);}}
 
+  // values run from 0, far, to 1, near. The picture must be set first, because its edges guide the depth map.
+  function setDepth(id,values,{width,height,source}){
+    if(lost)throw Error('The graphics card was reset.');const guide=sources.get(source);if(!guide)throw Error('Set the source picture first.');removeDepth(id);
+    const raw=gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,raw);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA16F,width,height,0,gl.RGBA,gl.FLOAT,depthTable(values,width,height));settle(gl.TEXTURE_2D,gl.LINEAR,gl.LINEAR);
+    const [w,h]=fit(guide.width,guide.height,DEPTH_EDGE),fine=target(w,h),level=size=>Math.log2(Math.max(1,guide.width/size));gl.disable(gl.BLEND);gl.disable(gl.DITHER);
+    draw('refine',guide.texture,fine,{low:[raw],lod:level(w),s:[level(width)]});gl.deleteTexture(raw);gl.deleteFramebuffer(fine.frame);
+    depths.set(id,{texture:fine.texture});while(depths.size>12)removeDepth(depths.keys().next().value);
+  }
+  function removeDepth(id){const d=depths.get(id);if(d){gl.deleteTexture(d.texture);depths.delete(id);}}
+
   function table(key,make){
     if(tables.has(key)){const t=tables.get(key);tables.delete(key);tables.set(key,t);return t;}
     const t=make();tables.set(key,t);if(tables.size>24){const [old,texture]=tables.entries().next().value;gl.deleteTexture(texture);tables.delete(old);}return t;
@@ -93,12 +106,16 @@ export function createEngine({canvas=null}={}){
     const e=job.effects[index],name=e.entry.effect,long=Math.max(job.width,job.height),made=[];
     if(CHAINS[name])for(const share of CHAINS[name](e)){
       const [w,h]=fit(job.width,job.height,Math.min(long,Math.max(48,Math.min(1536,Math.ceil(5/share))))),input=whole(job,index,w,h);let from=input;
-      if(name!=='haze'){from=take(w,h);draw('bright',input.texture,from,{s:[0,0,e.settings.threshold]});give(input);}
+      if(!name.endsWith('haze')){from=take(w,h);draw('bright',input.texture,from,{s:[0,0,e.settings.threshold]});give(input);}
       made.push(gaussian(from,share*Math.max(w,h)));give(from);
     }
     if(name==='lens-blur'){
       const share=.0004+.025*(e.settings.radius/100)**1.5,[w,h]=fit(job.width,job.height,Math.min(job.outLong,4096,Math.max(384,Math.ceil(14/share)))),input=whole(job,index,w,h),out=take(w,h),r=share*Math.max(w,h);
       draw('disc',input.texture,out,{s:[0,e.settings.highlights],step:[r/w,r/h]});give(input);made.push(out);
+    }
+    if(name==='depth-blur'){
+      const share=.0004+.025*(e.settings.radius/100)**1.5,s=[e.settings.focus,e.settings.range,e.settings.highlights],pass=(edge,extra)=>{const [w,h]=fit(job.width,job.height,edge),input=whole(job,index,w,h),out=take(w,h),r=share*Math.max(w,h);draw('dof',input.texture,out,{s:[...s,extra],full:[w,h],step:[r/w,r/h],depth:job.depth});give(input);made.push(out);};
+      pass(Math.min(job.outLong,4096,Math.max(384,Math.ceil(14/share))),0);pass(Math.min(job.outLong,1536),1);
     }
     job.lows.set(index,made);return made;
   }
@@ -109,7 +126,7 @@ export function createEngine({canvas=null}={}){
       const e=job.effects[i],name=e.entry.effect;let low=helpers(job,i),own=null;
       if(name==='sharpen'){const sigma=e.settings.radius*Math.max(...view.full)/Math.max(job.width,job.height);if(sigma>=.12)own=gaussian(current,sigma);low=[own??current];}
       const mask=job.mask(e),next=take(view.w,view.h);
-      draw(`${name}@${e.entry.version}`,current.texture,next,{rect:view.rect,full:view.full,aspect:job.width/job.height,low:low.map(t=>t.texture),s:Object.keys(e.def.numbers).map(k=>e.settings[k]),opacity:e.opacity,blend:FX_BLENDS.indexOf(e.entry.blend),
+      draw(`${name}@${e.entry.version}`,current.texture,next,{rect:view.rect,full:view.full,depth:e.def.group==='Depth'?job.depth:null,aspect:job.width/job.height,low:low.map(t=>t.texture),s:Object.keys(e.def.numbers).map(k=>e.settings[k]),opacity:e.opacity,blend:FX_BLENDS.indexOf(e.entry.blend),
         table:e.settings.curves&&curvesTexture(e.settings.curves),cube:e.settings.lut&&cubeTexture(e.settings.lut),mask:mask&&{...mask,invert:e.entry.mask.invert},lod:mask?Math.log2(Math.max(1,Math.min(mask.width/view.full[0],mask.height/view.full[1]))):0});
       if(own)give(own);give(current);current=next;
     }
@@ -118,10 +135,11 @@ export function createEngine({canvas=null}={}){
   const grow=(w,h)=>{if(surface.width<w)surface.width=w;if(surface.height<h)surface.height=h;};
 
   // Draws the finished picture into a 2D canvas context, filling dx, dy, dw, dh. width and height set the detail.
-  function paint(ctx,{source:id,stack,width,height,time=0,maskKey=key=>key,tiled=false,dx=0,dy=0,dw=width,dh=height}){
+  function paint(ctx,{source:id,stack,width,height,time=0,maskKey=key=>key,depth=null,tiled=false,dx=0,dy=0,dw=width,dh=height}){
     if(lost)throw Error('The graphics card was reset.');
     const source=sources.get(id);if(!source)throw Error('Set the source picture first.');sources.delete(id);sources.set(id,source);
-    const effects=activeEffects(stack,time),job={source,effects,mask:e=>e.entry.mask?.enabled?masks.get(maskKey(e.entry.id)):null,lows:new Map(),width:source.width,height:source.height,outLong:Math.max(width,height)};
+    const effects=activeEffects(stack,time),job={source,effects,mask:e=>e.entry.mask?.enabled?masks.get(maskKey(e.entry.id)):null,depth:depth===null?null:depths.get(depth)?.texture,lows:new Map(),width:source.width,height:source.height,outLong:Math.max(width,height)};
+    if(stack?.depth&&!job.depth&&effects.some(e=>e.def.group==='Depth'))throw Error('The depth map is not ready yet.');
     for(const e of effects)if(e.entry.mask?.enabled&&!job.mask(e))throw Error('A mask is not ready yet.');
     gl.disable(gl.BLEND);gl.disable(gl.DITHER);
     try{
@@ -143,8 +161,14 @@ export function createEngine({canvas=null}={}){
       if(gl.isContextLost()){lost=true;throw Error('The graphics card was reset.');}
     }finally{for(const list of job.lows.values())list.forEach(give);}
   }
-  function dispose(){for(const id of [...sources.keys()])removeSource(id);for(const id of [...masks.keys()])removeMask(id);pool.splice(0).forEach(drop);for(const t of tables.values())gl.deleteTexture(t);tables.clear();gl.getExtension('WEBGL_lose_context')?.loseContext();lost=true;}
-  return{supported:true,maxTexture,get lost(){return lost||gl.isContextLost();},setSource,removeSource,hasSource:id=>sources.has(id),setMask,removeMask,hasMask:id=>masks.has(id),paint,dispose,
+  // Draws the depth map itself, or with cut (0 near to 1 far) a mask that is solid wherever the picture lies beyond that distance.
+  function paintDepth(ctx,{depth:id,width,height,cut=null,soft=.015}){
+    if(lost)throw Error('The graphics card was reset.');const map=depths.get(id);if(!map)throw Error('The depth map is not ready yet.');
+    const f=Math.min(1,maxTexture/Math.max(width,height)),w=Math.max(1,Math.floor(width*f)),h=Math.max(1,Math.floor(height*f));gl.disable(gl.BLEND);gl.disable(gl.DITHER);grow(w,h);
+    draw('slice',map.texture,null,{w,h,depth:map.texture,s:[cut??-1,Math.max(.002,soft)]});ctx.drawImage(surface,0,surface.height-h,w,h,0,0,width,height);
+  }
+  function dispose(){for(const id of [...sources.keys()])removeSource(id);for(const id of [...masks.keys()])removeMask(id);for(const id of [...depths.keys()])removeDepth(id);pool.splice(0).forEach(drop);for(const t of tables.values())gl.deleteTexture(t);tables.clear();gl.getExtension('WEBGL_lose_context')?.loseContext();lost=true;}
+  return{supported:true,maxTexture,get lost(){return lost||gl.isContextLost();},setSource,removeSource,hasSource:id=>sources.has(id),setMask,removeMask,hasMask:id=>masks.has(id),setDepth,removeDepth,hasDepth:id=>depths.has(id),paint,paintDepth,dispose,
     // Waits for the graphics card, for timing only.
     finish(){gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4));}};
 }

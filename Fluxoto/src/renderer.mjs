@@ -2,10 +2,11 @@ import {drawPhotoPaint,hasPhotoPaint} from './photo-paint.mjs';
 import {applyCurves,hasActiveCurves} from './curves.mjs';
 import {applyLevels,hasActiveLevels} from './levels.mjs';
 import {hasActiveStack} from '../../FluxFX/format.mjs';
-import {drawEffects} from './effect-renderer.mjs';
+import {unpackDepth} from '../../FluxFX/depth.mjs';
+import {drawDepth,drawEffects} from './effect-renderer.mjs';
 const images=new Map();const masks=new WeakMap();
 export function imageFor(src,onLoad){if(!src)return null;let entry=images.get(src);if(!entry){const image=new Image();entry={image,ready:false,promise:null};entry.promise=new Promise(resolve=>{image.onload=()=>{entry.ready=true;resolve(image);onLoad?.();};image.onerror=()=>{resolve(null);onLoad?.();};});image.src=src;images.set(src,entry);if(images.size>500){const first=images.keys().next().value;if(first!==src)images.delete(first);}}return entry.ready?entry.image:null;}
-export async function readyImages(project){const sources=project.layers.flatMap(l=>[l.type==='image'?l.src:null,l.mask?.enabled?l.mask.src:null,...(l.fx?.effects??[]).map(e=>e.enabled&&e.mask?.enabled?e.mask.src:null)]).filter(Boolean);await Promise.all(sources.map(async src=>{imageFor(src);if(!await images.get(src)?.promise)throw Error('An image or layer mask could not be decoded. Relink it before exporting.');}));}
+export async function readyImages(project){const sources=project.layers.flatMap(l=>[l.type==='image'?l.src:null,l.mask?.enabled?l.mask.src:null,l.fx?.depth?.src,...(l.fx?.effects??[]).map(e=>e.enabled&&e.mask?.enabled?e.mask.src:null)]).filter(Boolean);await Promise.all(sources.map(async src=>{imageFor(src);if(!await images.get(src)?.promise)throw Error('An image, mask or depth map could not be decoded. Relink it before exporting.');}));}
 export const RASTER_LIMITS={dimension:8192,pixels:33554432};
 export function boundedRasterSize(width,height){if(!Number.isFinite(width)||!Number.isFinite(height)||width<=0||height<=0)throw Error('Raster dimensions must be positive.');const factor=Math.min(1,RASTER_LIMITS.dimension/width,RASTER_LIMITS.dimension/height,Math.sqrt(RASTER_LIMITS.pixels/(width*height)));return{width:Math.max(1,Math.floor(width*factor)),height:Math.max(1,Math.floor(height*factor))};}
 export function drawProject(canvas,project,{onLoad,jpeg=false,rasterSize=null,effectScale=1,onEffectsError=null}={}){
@@ -24,11 +25,21 @@ export function drawProject(canvas,project,{onLoad,jpeg=false,rasterSize=null,ef
 export async function rasterBlob(project,type='image/png'){await readyImages(project);const c=document.createElement('canvas');drawProject(c,project);if(type==='image/jpeg'){const ctx=c.getContext('2d');ctx.globalCompositeOperation='destination-over';ctx.fillStyle='#ffffff';ctx.fillRect(0,0,c.width,c.height);ctx.globalCompositeOperation='source-over';}return new Promise((resolve,reject)=>c.toBlob(blob=>blob?resolve(blob):reject(new Error('Could not export the canvas.')),type,0.94));}
 // Everything below the effect stack: the picture with its paint, levels and curves, but no layer mask yet.
 function layerPicture(l,size,onLoad){const content=document.createElement('canvas');content.width=size.width;content.height=size.height;const paint=content.getContext('2d');paint.scale(size.width/l.width,size.height/l.height);drawLayerContent(paint,l,onLoad);drawPhotoPaint(paint,l);if(hasActiveLevels(l.levels)||hasActiveCurves(l.curves)){const pixels=paint.getImageData(0,0,size.width,size.height);applyLevels(pixels.data,l.levels);applyCurves(pixels.data,l.curves);paint.putImageData(pixels,0,0);}return content;}
+// The numbers in a depth map, or null while its picture is still loading.
+const depthMaps=new Map();
+export function depthValues(depth,onLoad){
+  const key=depth.encoding+depth.flip+depth.src,known=depthMaps.get(key);if(known)return known;const image=imageFor(depth.src,onLoad);if(!image)return null;
+  const c=document.createElement('canvas');c.width=depth.width;c.height=depth.height;const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(image,0,0,c.width,c.height);const map={values:unpackDepth(ctx.getImageData(0,0,c.width,c.height).data,depth),width:c.width,height:c.height};c.width=c.height=1;
+  depthMaps.set(key,map);if(depthMaps.size>4)depthMaps.delete(depthMaps.keys().next().value);return map;
+}
+// The photo as the AI tools and the depth view see it: with its paint, levels and curves, without effects, up to 2048 pixels per side.
+export function photoCanvas(l,edge=2048){const image=imageFor(l.src);if(!image)throw Error('Wait for the photo to open, or relink it.');const natural=Math.max(image.naturalWidth,image.naturalHeight)||edge,f=Math.min(edge,Math.max(256,natural))/Math.max(l.width,l.height);return layerPicture(l,{width:Math.max(1,Math.round(l.width*f)),height:Math.max(1,Math.round(l.height*f))});}
+export function depthCanvas(l,{cut=null,soft,edge=2048,onLoad}={}){const size=boundedRasterSize(l.width,l.height),f=Math.min(1,edge/Math.max(size.width,size.height)),output={width:Math.max(1,Math.round(size.width*f)),height:Math.max(1,Math.round(size.height*f))};if(!imageFor(l.src,onLoad))return null;return drawDepth(l,{size,output,picture:()=>layerPicture(l,size,onLoad),depthFor:depth=>depthValues(depth,onLoad),cut,soft});}
 function drawEffectLayer(ctx,l,{sx,sy,onLoad,effectScale,onEffectsError}){
   const size=boundedRasterSize(l.width*Math.min(1,sx),l.height*Math.min(1,sy)),factor=Math.min(1,Math.max(.02,effectScale)),output={width:Math.max(1,Math.round(size.width*factor)),height:Math.max(1,Math.round(size.height*factor))};
   let picture=null,temporary=null;
   try{
-    if(imageFor(l.src,onLoad))try{picture=drawEffects(l,{size,output,picture:()=>layerPicture(l,size,onLoad),maskFor:mask=>mask.src&&!imageFor(mask.src,onLoad)?null:maskCanvas(mask,onLoad)});}catch(error){if(!onEffectsError)throw error;onEffectsError(error.message);}
+    if(imageFor(l.src,onLoad))try{picture=drawEffects(l,{size,output,picture:()=>layerPicture(l,size,onLoad),maskFor:mask=>mask.src&&!imageFor(mask.src,onLoad)?null:maskCanvas(mask,onLoad),depthFor:depth=>depthValues(depth,onLoad)});}catch(error){if(!onEffectsError)throw error;onEffectsError(error.message);}
     if(!picture)picture=temporary=layerPicture(l,size,onLoad);
     if(l.mask?.enabled){const masked=document.createElement('canvas');masked.width=picture.width;masked.height=picture.height;const paint=masked.getContext('2d');paint.drawImage(picture,0,0);paint.globalCompositeOperation='destination-in';paint.drawImage(maskCanvas(l.mask,onLoad),0,0,masked.width,masked.height);if(temporary)temporary.width=temporary.height=1;picture=temporary=masked;}
     if(l.brightness===100&&l.contrast===100&&l.saturation===100&&!l.blur)ctx.filter='none';

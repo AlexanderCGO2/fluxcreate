@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {Eye,EyeOff,ChevronUp,ChevronDown,Trash2,Plus,Brush,SplitSquareHorizontal,GripVertical,Bookmark,X} from 'lucide-react';
+import {Eye,EyeOff,ChevronUp,ChevronDown,Trash2,Plus,Brush,SplitSquareHorizontal,GripVertical,Bookmark,X,Crosshair} from 'lucide-react';
 import {EFFECT_GROUPS,EFFECT_NAMES,FX_BLENDS,definition,describeEffect,newEffect} from '../../FluxFX/format.mjs';
 import {CURVE_NAMES,curveAt} from '../../FluxFX/curves.mjs';
 import {parseCube} from '../../FluxFX/lut.mjs';
@@ -42,18 +42,19 @@ function Wheels({settings,def,disabled,onEdit,onSettle}){
     <details><summary>Exact values</summary>{Object.entries(def.numbers).map(([key,spec])=><Dial key={key} name={def.label} spec={spec} value={settings[key]} disabled={disabled} onEdit={v=>onEdit({[key]:v})} onSettle={onSettle}/>)}</details></div>;
 }
 
-export function EffectStack({layer,disabled,support,problem,maskTarget,hasSelection,compare,onCompare,onOriginal,onDraft,onCommit,onMask,onError}){
-  const [draft,setDraft]=useState(null),[open,setOpen]=useState(null),[adding,setAdding]=useState(false),[looks,setLooks]=useState(readLooks),[lookName,setLookName]=useState(null),[over,setOver]=useState(null);
-  const pending=useRef(null),dragged=useRef(null),menu=useRef(),addButton=useRef(),fx=draft??layer.fx??null,effects=fx?.effects??[];
+export function EffectStack({layer,live,open,onOpen:setOpen,picking,onPick,disabled,support,problem,maskTarget,hasSelection,compare,onCompare,onOriginal,onDraft,onCommit,onMask,onError}){
+  const [draft,setDraft]=useState(null),[adding,setAdding]=useState(false),[looks,setLooks]=useState(readLooks),[lookName,setLookName]=useState(null),[over,setOver]=useState(null);
+  const pending=useRef(null),dragged=useRef(null),menu=useRef(),addButton=useRef(),fx=draft??live??layer.fx??null,effects=fx?.effects??[];
   useEffect(()=>{pending.current=null;setDraft(null);},[layer.fx]);
   useEffect(()=>{if(adding)menu.current?.querySelector('button')?.focus();},[adding]);
-  const wrap=list=>list.length?{version:1,effects:list}:null;
+  // The depth map belongs to the photo, so it stays whatever happens to the effects.
+  const depth=layer.fx?.depth,wrap=list=>list.length||depth?{version:1,effects:list,...(depth?{depth}:{})}:null;
   const edit=(id,values)=>{const list=(pending.current??fx).effects.map(e=>e.id===id?{...e,...values,settings:{...e.settings,...values.settings}}:e);pending.current=wrap(list);setDraft(pending.current);onDraft(pending.current);};
   const settle=()=>{if(!pending.current)return;const next=pending.current;pending.current=null;setDraft(null);onCommit(next);};
   const change=list=>{pending.current=null;setDraft(null);onCommit(wrap(list));};
   const add=name=>{const entry=newEffect(name);change([...effects,entry]);setOpen(entry.id);setAdding(false);addButton.current?.focus();};
   const shift=(from,to)=>{if(to<0||to>=effects.length||from===to)return;const list=[...effects],[entry]=list.splice(from,1);list.splice(to,0,entry);change(list);};
-  const applyLook=look=>{try{const next=stackFromLook(look);setOpen(null);onCommit(next);}catch(e){onError(e.message);}};
+  const applyLook=look=>{try{const next=stackFromLook(look);setOpen(null);onCommit(wrap(next.effects));}catch(e){onError(e.message);}};
   const keepLooks=next=>{try{writeLooks(next);setLooks(next);return true;}catch(e){onError(e.message);return false;}};
   const saveLook=()=>{const name=lookName.trim();if(!name)return;if(keepLooks([lookFromStack(name,fx),...looks.filter(l=>l.name!==name)]))setLookName(null);};
   const loadCube=async(id,file)=>{if(!file)return;try{edit(id,{settings:{lut:parseCube(await file.text(),file.name.replace(/\.cube$/i,''))}});settle();}catch(e){onError(e.message);}};
@@ -71,6 +72,9 @@ export function EffectStack({layer,disabled,support,problem,maskTarget,hasSelect
           <button type="button" className="fx-name" aria-expanded={expanded} onClick={()=>setOpen(expanded?null:e.id)}><strong>{name}</strong><span>{describeEffect(e)}{e.mask?.enabled?', where painted':''}</span></button>
           <button type="button" className="fx-eye" aria-label={`${e.enabled?'Turn off':'Turn on'} ${name}`} disabled={disabled} onClick={()=>change(effects.map(x=>x.id===e.id?{...x,enabled:!x.enabled}:x))}>{e.enabled?<Eye size={16}/>:<EyeOff size={16}/>}</button></div>
         {expanded&&<div className="fx-body">
+          {def.needs==='depth'&&!depth&&<p className="fx-problem" role="status">This needs depth. Choose Find depth above, or use a depth picture.</p>}
+          {e.effect==='depth-blur'&&depth&&<div className="fx-pick"><button type="button" disabled={disabled} aria-pressed={picking} onClick={()=>onPick(!picking)}><Crosshair size={14}/>{picking?'Click what should be sharp':'Pick focus in the photo'}</button></div>}
+          {def.special==='light'&&<p>Drag the lamp on the photo.{depth?'':' Find depth first if the light should follow shapes and cast shadows.'}</p>}
           {def.special==='curves'&&<Curves curves={e.settings.curves} disabled={disabled} onEdit={curves=>edit(e.id,{settings:{curves}})} onSettle={settle}/>}
           {def.special==='wheels'&&<Wheels settings={e.settings} def={def} disabled={disabled} onEdit={settings=>edit(e.id,{settings})} onSettle={settle}/>}
           {def.special==='lut'&&<label className="fx-file">{e.settings.lut?`${e.settings.lut.name}, ${e.settings.lut.size} points per side`:'No table yet'}<input type="file" accept=".cube" aria-label="Choose a .cube file" disabled={disabled} onChange={ev=>{loadCube(e.id,ev.target.files[0]);ev.target.value='';}}/></label>}

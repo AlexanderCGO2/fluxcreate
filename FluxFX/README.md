@@ -2,10 +2,11 @@
 
 The effects engine shared by the FluxCreate studios. FluxFoto uses it today; FluxVideo and FluxEffects are meant to follow.
 
-It has two halves that can be used apart:
+It has three parts that can be used apart:
 
 - `format.mjs` is plain JavaScript with no browser needs. It checks, describes and animates an effect stack.
 - `engine.mjs` draws a stack with WebGL 2, in linear light with 16-bit float colors.
+- `ai/` runs selection, cut-out and depth models in the browser, in a worker of its own.
 
 ## The format
 
@@ -27,6 +28,7 @@ It has two halves that can be used apart:
 - `keyframes` can animate any number setting and `opacity`. Time is in seconds. `ease` is `linear`, `smooth` or `hold`, and describes the way to the next keyframe.
 - `mask` covers the whole picture at any resolution. It uses the FluxFoto mask format, plus `invert` and `feather` (0 to 100).
 - `normal` blends in linear light. The other blend modes work on sRGB values, like the browser canvas.
+- `depth` (optional, beside `effects`) is a depth map of the picture: a PNG with its `width`, `height`, `encoding` (`gray`, or `rg16` for 65,536 steps), `flip`, `author` and `note`. White is near. Distances are relative, never meters. Effects marked `needs: 'depth'` do nothing without it.
 - Always pass stored data through `normalizeStack`. It throws a readable error, or returns `null` for an empty stack.
 
 **Published effects never change.** A saved picture must look the same in ten years. To improve an effect, add a version to `EFFECTS` and a shader named `effect@version`. Never edit a published one.
@@ -38,7 +40,8 @@ const engine = createEngine();
 if (!engine.supported) show(engine.reason);
 engine.setSource('photo', imageOrCanvasOrVideoFrame, {width, height});
 engine.setMask(effectId, canvas, {width, height, channel: 'alpha', feather: 15});
-engine.paint(context2d, {source: 'photo', stack, width, height, time: 0});
+engine.setDepth('photo', values, {width: 770, height: 518, source: 'photo'}); // 0 far to 1 near, only if the stack has depth
+engine.paint(context2d, {source: 'photo', stack, width, height, time: 0, depth: 'photo'});
 ```
 
 - `channel: 'alpha'` reads coverage from transparency. `channel: 'luma'` reads a grayscale picture or video frame, where white is selected. Mask values are used as they are, without color conversion.
@@ -48,3 +51,17 @@ engine.paint(context2d, {source: 'photo', stack, width, height, time: 0});
 - After a graphics reset `engine.lost` is true. Dispose of it and create a new one.
 
 A small preview shrinks the picture before the effects, and an export applies them first. On fine, high-contrast detail the two can differ visibly, so studios should redraw at full size once the hand rests. FluxFoto does.
+
+`setDepth` sharpens the map along the edges of its source picture, so set the source first, and set the depth again when the source changes. `paintDepth` draws the map in gray, or as a mask of everything beyond a distance.
+
+## The models
+
+`ai/models.mjs` is the only place that names models. `JOBS` says which model does which job, with and without a graphics card. To swap one, add an entry and change its job. A model with different inputs also needs a reader in `ai/worker.mjs`.
+
+- Nothing is downloaded until someone agrees. `status(job)` says how large the download is.
+- Addresses are pinned to one revision. Every file is checked against its size and SHA-256 before use, then kept in the browser's cache, so it works without a connection.
+- Pictures are never sent anywhere. The worker reads them on the device.
+- The studio's build must bundle `ai/worker.mjs` as `ai-worker.js` and copy `ai-runtime.wasm` and `ai-correct.onnx` beside it. See `FluxCreate/scripts/build.mjs`.
+- Most model files come from Hugging Face repositories of individual publishers. If one disappears, host a copy and change its address.
+
+Known limits: glass, smoke and other see-through things select poorly, so every tool that uses a model must also offer the brush or another way without AI. Depth is an estimate, and is less reliable outdoors than indoors.

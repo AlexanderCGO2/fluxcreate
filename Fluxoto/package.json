@@ -20,6 +20,8 @@
     "test:levels-channels": "node scripts/levels-channels-smoke.mjs",
     "test:effects": "node scripts/effects-smoke.mjs",
     "test:effects-engine": "node scripts/effects-engine-smoke.mjs",
+    "test:photo-tools": "node scripts/photo-tools-smoke.mjs",
+    "test:ai-worker": "node scripts/ai-worker-smoke.mjs",
     "test:curves": "node scripts/curves-smoke.mjs",
     "test:photo-paint": "node scripts/photo-paint-smoke.mjs",
     "test:photo-paint-selection": "node scripts/photo-paint-selection-smoke.mjs"
@@ -28,6 +30,7 @@
     "@flux-studio/exchange": "file:../FluxExchange",
     "ag-psd": "31.0.2",
     "lucide-react": "0.468.0",
+    "onnxruntime-web": "1.31.1",
     "react": "19.2.4",
     "react-dom": "19.2.4"
   },
