@@ -13,6 +13,9 @@ A local layered image and graphic design studio in the FluxCreate suite. Start a
 - Photo Levels: combined RGB and independent Red/Green/Blue input, gamma and output controls, with a sampled source histogram, explicit Apply and one-step undo. Reset current or all channels; original image bytes remain editable. See [Levels details and verification](docs/LEVELS.md).
 - Photo Curves: combined RGB and independent channel curves with a visible graph, 2–16 numeric control points, linear interpolation, reset/bypass and explicit Apply/one undo. Originals and alpha remain intact; see [Curves scope and verification](docs/CURVES.md).
 - Effect stack on photo layers: exposure, curves, haze, white balance, color wheels, .cube lookup tables, glow, halation, lens blur, sharpen, vignette and grain. Reorder, turn off, blend, paint in or limit each one, save looks, and compare with the original by holding `\\` or with a split line. The source photo is never changed. Effects need WebGL 2; without it they stay in the project and the app says so. See [FluxFX](../FluxFX/README.md).
+- Smart Select (W): click or box a thing in a photo, choose how much, leave parts out, clean its edges, or find the main subject. The brush corrects any selection, also without AI, and always has the last word. The result works with masks, effects and the pixel tools.
+- Depth on photo layers: an AI estimate, your own depth picture, or a simple ground. It drives Depth blur (pick the focus in the photo), Depth haze, Living Light with shadows, and placing text or shapes behind things in the photo.
+- The AI models run on the device after a download you agree to. Photos are not uploaded. See `../FluxFX/README.md`.
 - Crop by dragging a region; resize canvas with optional content scaling. Undo/redo keeps the last 40 edits.
 - Local PNG, JPEG, WebP, GIF (first frame), and SVG import by file picker, drag/drop, or paste. Images stay embedded in the saved project.
 - IndexedDB autosave on this device and origin. Save a project file for a portable backup.
@@ -37,7 +40,7 @@ FluxLab results arrive in a review dialog. Add a generated image or refine and a
 
 ## Shortcuts
 
-I sample canvas color · V move · B brush · E eraser · T text · R rectangle · O ellipse · C crop. Delete removes an unlocked selected layer. Arrow keys nudge; Shift nudges by 10 px. Ctrl/Cmd Z undo, Shift Z or Ctrl Y redo, S save, O open, D duplicate. Escape cancels a crop or dialog.
+I sample canvas color · V move · W Smart Select · B brush · E eraser · T text · R rectangle · O ellipse · C crop. Delete removes an unlocked selected layer. Arrow keys nudge; Shift nudges by 10 px. Ctrl/Cmd Z undo, Shift Z or Ctrl Y redo, S save, O open, D duplicate. Escape cancels a crop or dialog.
 
 ## Checks
 
@@ -45,7 +48,7 @@ I sample canvas color · V move · B brush · E eraser · T text · R rectangle 
 
 Explicit document crop and “Scale layers with canvas” operations affect every layer, including locked layers, so the composition keeps its appearance. Layer tools and AI preserve individual locks; AI canvas edits never rescale layer contents.
 
-`node scripts/effects-smoke.mjs` drives the effect stack like a person, and `node scripts/effects-engine-smoke.mjs` compares every effect's preview, export and tiles. Set `FLUX_BROWSER` to use a browser other than Edge.
+`node scripts/effects-smoke.mjs` drives the effect stack like a person, and `node scripts/effects-engine-smoke.mjs` compares every effect's preview, export and tiles. `node scripts/photo-tools-smoke.mjs` drives Smart Select, Depth and Living Light; `node scripts/ai-worker-smoke.mjs` checks the models alone. Both use real model files when `FLUX_MODELS` names a folder that holds them. Set `FLUX_BROWSER` to use a browser other than Edge.
 
 ## Photoshop parser and verification
 

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {EFFECT_NAMES,activeEffects,curveAt,curveTable,definition,describeEffect,hasActiveStack,lutTable,newEffect,normalizePoints,normalizeStack,parseCube,settingsAt} from '../index.mjs';
 
 const stack=(...effects)=>({version:1,effects});
-test('all twelve effects start visible, reset to neutral and describe themselves',()=>{
-  assert.equal(EFFECT_NAMES.length,12);
+test('every effect start visible, reset to neutral and describe themselves',()=>{
+  assert.equal(EFFECT_NAMES.length,15);
   for(const name of EFFECT_NAMES){
     const entry=newEffect(name),def=definition(name),neutral=normalizeStack(stack({effect:name})).effects[0];
     assert.ok(describeEffect(entry).length>5);assert.equal(!!def.active(neutral.settings),false,name+' neutral');

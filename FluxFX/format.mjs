@@ -1,6 +1,7 @@
 import {normalizeMask} from './masks.mjs';
 import {CURVE_NAMES,normalizePoints,isLine} from './curves.mjs';
 import {normalizeLut} from './lut.mjs';
+import {normalizeDepth} from './depth.mjs';
 
 // The open effect stack format. See README.md for the rules that keep saved pictures stable.
 export const STACK_VERSION=1;
@@ -15,6 +16,7 @@ const id=()=>globalThis.crypto?.randomUUID?.()??`fx-${Date.now()}-${Math.random(
 // neutral leaves the picture unchanged; start is what a newly added effect shows.
 const n=(label,min,max,neutral,start=neutral,step=1,unit='')=>Object.freeze({label,min,max,neutral,start,step,unit});
 const hueName=h=>['red','orange','yellow','lime','green','mint','cyan','sky blue','blue','violet','magenta','pink'][Math.round(h/30)%12];
+const distance=v=>v<20?'up close':v<45?'nearby':v<70?'in the middle distance':'far away';
 const wheel=(name,s)=>{const parts=[];if(s[name+'Amount'])parts.push(hueName(s[name+'Hue']));if(s[name+'Light'])parts.push(s[name+'Light']>0?'brighter':'darker');return parts.length?`${name} ${parts.join(' and ')}`:'';};
 
 const define=(name,group,label,numbers,active,say,extra={})=>Object.freeze({name,group,label,numbers:Object.freeze(numbers),active,say,...extra});
@@ -31,11 +33,15 @@ const v1=[
   define('sharpen','Lens','Sharpen',{amount:n('Amount',0,200,0,60),radius:n('Radius',.3,5,1,1,.1,'px')},s=>s.amount,s=>s.amount?`Crisper detail at ${s.amount}%`:'No change yet'),
   define('vignette','Film','Vignette',{amount:n('Amount',-100,100,0,35),size:n('Size',0,100,50),softness:n('Softness',0,100,60),roundness:n('Roundness',0,100,0)},s=>s.amount,s=>s.amount?`${s.amount>0?'Darker':'Lighter'} corners at ${Math.abs(s.amount)}%`:'No change yet'),
   define('grain','Film','Grain',{amount:n('Amount',0,100,0,30),size:n('Size',0,100,30),color:n('Color',0,100,15),seed:n('Pattern',0,9999,1)},s=>s.amount,s=>s.amount?`${s.size>60?'Coarse':s.size>25?'Medium':'Fine'} film grain at ${s.amount}%`:'No change yet'),
+  // Distances run from 0, nearest, to 100, farthest. They are relative to the picture, never meters.
+  define('depth-blur','Depth','Depth blur',{radius:n('Radius',0,100,0,35),focus:n('Focus distance',0,100,0),range:n('In focus',0,100,15),highlights:n('Highlight bloom',0,100,30)},s=>s.radius,s=>s.radius?`Sharp ${distance(s.focus)}, softer elsewhere`:'No change yet',{needs:'depth'}),
+  define('depth-haze','Depth','Depth haze',{amount:n('Amount',0,100,0,50),start:n('Starts at',0,100,30),end:n('Full at',0,100,100),warmth:n('Warmth',-100,100,0)},s=>s.amount,s=>s.amount?`Mist gathers ${distance(s.start)} and beyond at ${s.amount}%`:'No change yet',{needs:'depth'}),
+  define('living-light','Depth','Living Light',{x:n('Across',-50,150,50,35,.5),y:n('Down',-50,150,50,30,.5),distance:n('Towards you',0,100,60),brightness:n('Brightness',0,200,0,90),hue:n('Color',0,360,38,38,1,'°'),color:n('Color strength',0,100,35),size:n('Reach',0,100,45),darken:n('Darken the rest',0,100,0,30),relief:n('Relief',0,100,50),shadow:n('Shadows',0,100,50)},s=>s.brightness||s.darken,s=>s.brightness?`${s.color>10?(/^[aeiou]/.test(hueName(s.hue))?'An ':'A ')+hueName(s.hue):'A white'} light at ${s.brightness}%${s.darken?`, the rest ${s.darken}% darker`:''}`:s.darken?`The picture ${s.darken}% darker`:'No change yet',{special:'light'}),
 ];
 // Published versions stay here for good. A changed look gets a new version number, never an edit.
 export const EFFECTS=Object.freeze(Object.fromEntries(v1.map(e=>[e.name,Object.freeze({latest:1,versions:Object.freeze({1:e})})])));
 export const EFFECT_NAMES=Object.freeze(v1.map(e=>e.name));
-export const EFFECT_GROUPS=Object.freeze(['Light','Color','Lens','Film']);
+export const EFFECT_GROUPS=Object.freeze(['Light','Color','Lens','Film','Depth']);
 export function definition(effect,version){const found=Object.hasOwn(EFFECTS,effect)?EFFECTS[effect]:null;return found?.versions[version??found.latest]??null;}
 
 function normalizeSettings(def,raw={}){
@@ -75,7 +81,8 @@ export function normalizeStack(raw){
   if(raw.version!==STACK_VERSION)fail('This effect stack comes from a newer version of FluxCreate.');
   if(!Array.isArray(raw.effects)||raw.effects.length>STACK_LIMITS.effects)fail(`A stack holds up to ${STACK_LIMITS.effects} effects.`);
   const effects=raw.effects.map(normalizeEffect);if(new Set(effects.map(e=>e.id)).size!==effects.length)fail('Two effects share the same id.');
-  return effects.length?{version:STACK_VERSION,effects}:null;
+  const depth=normalizeDepth(raw.depth);
+  return effects.length||depth?{version:STACK_VERSION,effects,...(depth?{depth}:{})}:null;
 }
 export function newEffect(effect,values={}){
   const def=definition(effect)??fail('Unknown effect.');
@@ -94,7 +101,7 @@ export function settingsAt(entry,time=0){
 const matters=(def,settings,blend)=>def.active(settings)||(blend!=='normal'&&def.special!=='lut');
 // Effects that would change pixels at this time, with their settings resolved.
 export function activeEffects(stack,time=0){
-  return(stack?.effects??[]).filter(e=>e.enabled).map(entry=>({entry,def:definition(entry.effect,entry.version),...settingsAt(entry,time)})).filter(e=>e.opacity>0&&matters(e.def,e.settings,e.entry.blend));
+  return(stack?.effects??[]).filter(e=>e.enabled).map(entry=>({entry,def:definition(entry.effect,entry.version),...settingsAt(entry,time)})).filter(e=>e.opacity>0&&(e.def.needs!=='depth'||stack.depth)&&matters(e.def,e.settings,e.entry.blend));
 }
-export const hasActiveStack=stack=>!!stack?.effects.some(e=>e.enabled&&(e.opacity>0||e.keyframes.opacity)&&(Object.keys(e.keyframes).length||matters(definition(e.effect,e.version),e.settings,e.blend)));
+export const hasActiveStack=stack=>!!stack?.effects.some(e=>e.enabled&&(definition(e.effect,e.version).needs!=='depth'||stack.depth)&&(e.opacity>0||e.keyframes.opacity)&&(Object.keys(e.keyframes).length||matters(definition(e.effect,e.version),e.settings,e.blend)));
 export function describeEffect(entry){const def=definition(entry.effect,entry.version);return def.say(entry.settings);}
