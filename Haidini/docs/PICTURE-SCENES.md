@@ -19,7 +19,8 @@ The project stores only a reference in the optional `picture` field: content has
 - **Depth** is written to the depth buffer before the scene is drawn, interpolated as inverse depth between `near` and `far`.
 - **Mask:** effects farther than `subject` are hidden where the mask is white. Soft mask edges blend.
 - **Clouds and tornadoes** have no single depth. Their rays stop at the picture, or at a solid object, so they fade out where they meet it. This applies while a mask or depth map is set. Other scenes draw them as before, where a solid object inside a cloud hides all of it.
-- **Transparent layers** hold only the effects. Light such as sparks and glow adds colour without covering what is behind it. Over a picture the result is `layer + picture × (1 − alpha)` on premultiplied display values.
+- **Water** bends the picture behind it, tints it by the depth of the water and mirrors the picture's own light and colours. Drops, froth and highlights are added for looks and are not simulated. The water's colour sets the tint, and its opacity sets how strongly all of this shows. This applies to the water surface whenever a picture is set, not to its particles.
+- **Transparent layers** hold only the effects. Water is the exception: its pixels contain the bent picture, so that layer fits only the same picture. Light such as sparks and glow adds colour without covering what is behind it. Over a picture the result is `layer + picture × (1 − alpha)` on premultiplied display values.
 - **Files** use straight alpha, as PNG requires. Parts hidden by the subject or the depth map are cut out, so the layer can go back over the same picture.
 
 ## Transparent files
@@ -31,6 +32,8 @@ The project stores only a reference in the optional `picture` field: content has
 ## Limits
 
 - Picture files stay in this browser. **Save a copy** and FluxExchange contain the reference and the file name, not the file. On another computer, choose the file again.
+- Water mirrors only what the picture shows. What lies outside the frame is guessed from its nearest edge. Without a depth map, the water does not know where the ground is. Effects in front of water look as if they were behind it.
+- Water in a picture casts no shadow on it, and objects standing in it are not tinted.
 - Stored picture files are not cleaned up when a picture is removed.
 - Conversion to FluxMotion and GLB export leave the picture out.
 - Depth is read with 8 bits per pixel. In a test with smoke sprites over a real photo, 8-bit and 16-bit depth differed by more than 8 levels in 0.05% of pixels, with no visible steps.

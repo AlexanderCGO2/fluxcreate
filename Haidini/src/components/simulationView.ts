@@ -1,3 +1,4 @@
+import {PictureWater} from './pictureWater.ts';
 import * as THREE from 'three';
 import {createGpuCloudVolume} from './gpuCloudVolume.ts';
 import type { SimulationConfig } from '../engine/collisions.ts';
@@ -81,7 +82,7 @@ export function createSimulationView(item:SimulationItem,wire:boolean,config:Sim
   particles.name='Simulation_particles_'+item.nodeId;particles.userData.node=item.nodeId;particles.userData.exportParticles=item.simulation==='cloud';particles.frustumCulled=false;
   particles.visible=String(item.params.display).includes('particles');group.add(particles);
   const gpuVolume=item.simulation==='cloud'&&renderer?createGpuCloudVolume(renderer,count,item.params):undefined;
-  let basin:THREE.Group|undefined,surface:MarchingCubes|undefined,volume:THREE.Data3DTexture|undefined,noise:THREE.Data3DTexture|undefined,cloudMaterial:THREE.ShaderMaterial|undefined;
+  let pictureWater:PictureWater|undefined,basin:THREE.Group|undefined,surface:MarchingCubes|undefined,volume:THREE.Data3DTexture|undefined,noise:THREE.Data3DTexture|undefined,cloudMaterial:THREE.ShaderMaterial|undefined;
   if(item.simulation==='water'){
     const spacing=Math.cbrt(27/count);
     surface=new MarchingCubes(Math.min(80,Math.max(52,Math.ceil(52*Math.cbrt(count/1200)))),new THREE.MeshPhysicalMaterial({color,roughness:.14,metalness:.25,clearcoat:1,clearcoatRoughness:.08,envMapIntensity:1.5,wireframe:wire}),false,false,count>2400?90000:45000);
@@ -90,6 +91,7 @@ export function createSimulationView(item:SimulationItem,wire:boolean,config:Sim
     const box=(x:number,y:number,z:number,w:number,h:number,d:number)=>{const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),basinMaterial);mesh.position.set(x,y,z);mesh.receiveShadow=true;mesh.name='Basin';basin!.add(mesh);};
     box(0,-2.23,0,9,.3,6);box(-4.35,-1.92,0,.18,.38,5.65);box(4.35,-1.92,0,.18,.38,5.65);box(0,-1.92,-2.8,8.9,.38,.18);box(0,-1.92,2.8,8.9,.38,.18);
     if(Number(item.params.obstacle)>0){const obstacle=new THREE.Mesh(new THREE.SphereGeometry(Number(item.params.obstacle),32,20),new THREE.MeshStandardMaterial({color:'#a4b6bd',roughness:.27,metalness:.65}));obstacle.position.set(.8,-1.15,0);obstacle.name='Collision_sphere';obstacle.userData.node=item.nodeId;obstacle.userData.fixedAppearance=true;obstacle.castShadow=true;group.add(obstacle);}
+    const shown=surface,tray=basin,look=surface.material as THREE.MeshPhysicalMaterial;if(!wire&&shown.visible){pictureWater=new PictureWater(group,shown,count,()=>({color:look.color,opacity:look.opacity,visible:look.visible,basin:tray.visible}));group.userData.pictureWater=pictureWater;}
   }else{
     volume=new THREE.Data3DTexture(new Uint8Array(VOLUME_SIZE**3),VOLUME_SIZE,VOLUME_SIZE,VOLUME_SIZE);volume.format=THREE.RedFormat;volume.type=THREE.UnsignedByteType;volume.minFilter=volume.magFilter=THREE.LinearFilter;volume.unpackAlignment=1;volume.needsUpdate=true;
     const noiseSize=64,noiseData=new Uint8Array(noiseSize**3);
@@ -106,6 +108,7 @@ export function createSimulationView(item:SimulationItem,wire:boolean,config:Sim
   const client=new SimulationClient(item.simulation,item.params,frame=>{
     for(let i=0;i<count;i++){const k=i*3;dummy.position.fromArray(frame.positions,k);dummy.rotation.set(0,0,0);dummy.scale.setScalar(item.simulation==='water'?Math.cbrt(27/count)*.26:.055);dummy.updateMatrix();particles.setMatrixAt(i,dummy.matrix);}
     particles.instanceMatrix.needsUpdate=true;particles.boundingSphere=null;
+    pictureWater?.update(frame.positions,frame.speeds,frame.time);
     if(surface&&surface.visible){surface.reset();const strength=1.05*(Number(surface.userData.spacing)/10)**2*62;
       for(let k=0;k<frame.positions.length;k+=3)surface.addBall(frame.positions[k]/10+.5,frame.positions[k+1]/10+.5,frame.positions[k+2]/10+.5,strength,12);
       surface.update();
@@ -114,5 +117,5 @@ export function createSimulationView(item:SimulationItem,wire:boolean,config:Sim
     if(volume&&frame.volume){volume.image.data=frame.volume;volume.needsUpdate=true;if(cloudMaterial)cloudMaterial.uniforms.simulationTime.value=frame.time;}
   },{...config,gpuCloudVolume:!!gpuVolume});
   if(gpuVolume)group.userData.gpuDensity=true;else if(item.simulation==='cloud'&&renderer)group.userData.gpuFallback='GPU cloud density is unavailable; CPU density is active. Lower Cloud parcels for smoother playback.';
-  return {group,client,basin,dispose:()=>{client.dispose();gpuVolume?.dispose();volume?.dispose();noise?.dispose();}};
+  return {group,client,basin,dispose:()=>{client.dispose();pictureWater?.dispose();gpuVolume?.dispose();volume?.dispose();noise?.dispose();}};
 }
