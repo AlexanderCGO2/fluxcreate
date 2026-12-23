@@ -25,9 +25,10 @@ export function useScenes({projectRef,commit,select,notice}){
       const name='scene-preview:'+ ++previews;holdImage(name,canvas);const old=key.current;key.current=name;now.drawn=scene;now.src=name;setDraft({...now});if(old)holdImage(old,null);
     }}catch(e){if(live.current===now){notice(e.message);show(null);}}finally{now.drawing=false;}
   }
-  const change=(layer,edit)=>{
-    const base=live.current?.id===layer.id?live.current:null,from=base?.scene??layer.scene;let scene;
-    try{scene=normalizeScene({...from,...edit,place:{...from.place,...edit.place},settings:{...from.settings,...edit.settings}});}catch(e){notice(e.message);return false;}
+  // Starts from the newest settings, which may be ahead of what the screen shows when keys repeat quickly.
+  const change=({id},update)=>{
+    const base=live.current?.id===id?live.current:null,layer=find(id);if(!layer)return false;const from=base?.scene??layer.scene;let scene;
+    try{const edit=typeof update==='function'?update(from):update;scene=normalizeScene({...from,...edit,place:{...from.place,...edit.place},settings:{...from.settings,...edit.settings}});}catch(e){notice(e.message);return false;}
     task.current?.abort();if(base){base.scene=scene;base.saving=false;setDraft({...base});}else show({id:layer.id,scene,before:layer.scene,src:null,drawn:null});preview();return true;
   };
   const settle=()=>{
@@ -91,10 +92,10 @@ export function ScenePanel({layer,project,scenes,disabled,hasSelection,makeMask,
 
 // Stands where the simulation starts. Drag it, or use the arrow keys.
 export function SceneHandle({layer,scenes,scale,toCanvas}){
-  const live=scenes.draft?.id===layer.id?scenes.draft.scene:layer.scene,{x,y}=live.place,dragging=useRef(false),limit=v=>Math.round(Math.max(-50,Math.min(150,v))*2)/2,move=(nx,ny)=>scenes.change(layer,{place:{x:limit(nx),y:limit(ny)}});
+  const live=scenes.draft?.id===layer.id?scenes.draft.scene:layer.scene,{x,y}=live.place,dragging=useRef(false),limit=v=>Math.round(Math.max(-50,Math.min(150,v))*2)/2,move=(nx,ny)=>scenes.change(layer,{place:{x:limit(nx),y:limit(ny)}}),nudge=(dx,dy)=>scenes.change(layer,({place})=>({place:{x:limit(place.x+dx),y:limit(place.y+dy)}}));
   const follow=e=>{const p=toCanvas(e),a=-layer.rotation*Math.PI/180,dx=p.x-layer.x-layer.width/2,dy=p.y-layer.y-layer.height/2;move(((dx*Math.cos(a)-dy*Math.sin(a))/layer.width+.5)*100,((dx*Math.sin(a)+dy*Math.cos(a))/layer.height+.5)*100);},end=()=>{if(dragging.current){dragging.current=false;scenes.settle();}};
   return <div className="light-frame" style={{left:layer.x*scale,top:layer.y*scale,width:layer.width*scale,height:layer.height*scale,transform:`rotate(${layer.rotation}deg)`}}><button type="button" className="light-handle scene-handle" aria-label={`${SCENES[live.kind].anchor}: ${Math.round(x)}% across, ${Math.round(y)}% down. Drag it, or use the arrow keys.`} style={{left:`${x}%`,top:`${y}%`}}
     onPointerDown={e=>{e.stopPropagation();if(e.button!==0)return;e.currentTarget.setPointerCapture(e.pointerId);dragging.current=true;}} onPointerMove={e=>{if(dragging.current){e.stopPropagation();follow(e);}}} onPointerUp={e=>{e.stopPropagation();end();}} onPointerCancel={end}
-    onKeyDown={e=>{const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(!d)return;e.preventDefault();e.stopPropagation();const n=e.shiftKey?10:1;move(x+d[0]*n,y+d[1]*n);}} onKeyUp={e=>{if(e.key.startsWith('Arrow'))scenes.settle();}}><Move size={16}/></button></div>;
+    onKeyDown={e=>{const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(!d)return;e.preventDefault();e.stopPropagation();const n=e.shiftKey?10:1;nudge(d[0]*n,d[1]*n);}} onKeyUp={e=>{if(e.key.startsWith('Arrow'))scenes.settle();}}><Move size={16}/></button></div>;
 }
 export {isPhoto};
