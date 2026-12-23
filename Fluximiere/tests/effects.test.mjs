@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {newEffect,settingsAt} from '../../FluxFX/format.mjs';
 import {createProject,makeClip,validateProject,splitClip,planRippleEdit,planRollingEdit,planSlideEdit,planLinkClips,planLinkedEdit,toMotion,exportEDL,getAIContext,applyAICommands,setSequenceFormat} from '../src/model.mjs';
 import {dragClip} from '../src/frame-time.mjs';
-import {effectTime,stackAt,setKeyframe,removeKeyframe,editSetting,keyframeAt,stepKeyframe,valueAt,keyframeTimes,readLookFile,encodeLook,carryPhotoEffects,normalizeClipEffects} from '../src/effects.mjs';
+import {effectTime,stackAt,setKeyframe,removeKeyframe,editSetting,keyframeAt,stepKeyframe,valueAt,keyframeTimes,readLookFile,encodeLook,normalizeClipEffects} from '../src/effects.mjs';
+import {carryPhotoEffects} from '../src/photo-import.mjs';
 import {copySize,copiesToDrop} from '../src/preview-copies.mjs';
 import {QualityWatch,qualityFor} from '../src/preview-quality.mjs';
 
@@ -79,9 +80,17 @@ test('looks travel as files and from FluxFoto projects, without painted areas',(
   const found=readLookFile(JSON.stringify({format:'fluxcreate-project',app:'fluxoto',project:photo}));assert.equal(found.looks[0].name,'Beach');assert.equal(found.masked,true);assert.ok(!('mask' in found.looks[0].effects[0]));
   for(const wrong of ['nope','{}','{"format":"flux-look","version":2}','{"format":"flux-look","version":1,"effects":[]}'])assert.throws(()=>readLookFile(wrong));
 });
-test('photos of an opened FluxFoto project keep their whole-picture effects',()=>{
-  const p={...createProject(),assets:[],clips:[makeClip('image',{id:'x'}),makeClip('image',{id:'y'})]},photo={layers:[{id:'x',fx:{version:1,effects:[newEffect('glow'),{...newEffect('haze'),mask:{enabled:true}}]}}]};
-  const out=carryPhotoEffects(p,photo,['Effect stacks remain editable in FluxFoto. Use','Other']);assert.deepEqual(out.project.clips[0].fx.effects.map(e=>e.effect),['glow']);assert.ok(!out.project.clips[1].fx);assert.equal(out.warnings.length,2);assert.match(out.warnings[1],/painted area/);validateProject(out.project);
+const PHOTO='data:image/png;base64,AA==',DRAWN='data:image/png;base64,AQ==';
+const opened=()=>({...createProject(),assets:['x','y'].map(id=>({id:'asset-'+id,type:'image',name:id,src:DRAWN,width:300,height:200})),clips:['x','y'].map(id=>makeClip('image',{id,name:id,assetId:'asset-'+id,width:300,height:200}))});
+const layer=(id,effects,extra={})=>({id,type:'image',src:PHOTO,fx:{version:1,effects},...extra}),square=async()=>({width:600,height:400});
+test('a photo from FluxFoto gets its effects or the finished picture, never both',async()=>{
+  const out=await carryPhotoEffects(opened(),{layers:[layer('x',[newEffect('glow')]),layer('y',[newEffect('glow'),{...newEffect('haze'),mask:{enabled:true}}])]},['Effect stacks remain editable in FluxFoto. Use','Other'],square),[x,y]=out.project.assets;
+  assert.deepEqual(out.project.clips[0].fx.effects.map(e=>e.effect),['glow']);assert.equal(x.src,PHOTO);assert.equal(x.width,600);
+  assert.ok(!out.project.clips[1].fx);assert.equal(y.src,DRAWN);assert.equal(out.warnings.length,2);assert.match(out.warnings[1],/^y: shown as finished/);validateProject(out.project);
+  for(const [extra,size]of [[{brightness:80},square],[{mask:{enabled:true}},square],[{},async()=>({width:400,height:400})],[{},async()=>{throw Error('broken');}]]){
+    const kept=await carryPhotoEffects(opened(),{layers:[layer('x',[newEffect('glow')],extra)]},[],size);assert.ok(!kept.project.clips[0].fx);assert.equal(kept.project.assets[0].src,DRAWN);assert.equal(kept.warnings.length,1);}
+  // Effects that are switched off were never drawn, so they neither block the others nor come along.
+  const off=await carryPhotoEffects(opened(),{layers:[layer('x',[newEffect('glow'),{...newEffect('haze'),enabled:false,mask:{enabled:true}}])]},[],square);assert.deepEqual(off.project.clips[0].fx.effects.map(e=>e.effect),['glow']);assert.equal(off.project.assets[0].src,PHOTO);
 });
 test('exchange, EDL and the assistant say what they leave out, and never see lookup tables',()=>{
   const p=project([video('a',0,3),makeClip('adjustment',{id:'adj',track:'V3',duration:3,fx:ramp()})]);
@@ -92,13 +101,12 @@ test('exchange, EDL and the assistant say what they leave out, and never see loo
   assert.deepEqual(applyAICommands(p,[{type:'updateClip',clipId:'a',properties:{name:'n'}}]).clips[0].fx,p.clips[0].fx);
   assert.deepEqual(setSequenceFormat(p,{width:960,height:540}).clips[0].fx,p.clips[0].fx);
 });
-test('depth stays in FluxFoto, and the person is told',()=>{
+test('depth stays in FluxFoto, and the person is told',async()=>{
   const depth={src:'data:image/png;base64,AA==',width:2,height:2};
   assert.throws(()=>validateProject({...createProject(),clips:[makeClip('card',{fx:{version:1,effects:[newEffect('depth-blur')]}})]}),/depth/);
   assert.throws(()=>validateProject({...createProject(),clips:[makeClip('card',{fx:{version:1,effects:[newEffect('glow')],depth}})]}),/depth/);
-  const p={...createProject(),assets:[],clips:[makeClip('image',{id:'x'}),makeClip('image',{id:'y'})]};
-  const out=carryPhotoEffects(p,{layers:[{id:'x',fx:{version:1,effects:[newEffect('depth-haze'),newEffect('living-light')],depth}},{id:'y',fx:{version:1,effects:[newEffect('depth-blur')],depth}}]},[]);
-  assert.deepEqual(out.project.clips[0].fx.effects.map(e=>e.effect),['living-light']);assert.ok(!out.project.clips[1].fx);assert.equal(out.warnings.length,1);assert.match(out.warnings[0],/Depth/);validateProject(out.project);
+  const out=await carryPhotoEffects(opened(),{layers:[layer('x',[newEffect('living-light')],{fx:{version:1,effects:[newEffect('living-light')],depth}}),layer('y',[newEffect('depth-blur')],{fx:{version:1,effects:[newEffect('depth-blur')],depth}})]},[],square);
+  assert.ok(out.project.clips.every(c=>!c.fx));assert.ok(out.project.assets.every(a=>a.src===DRAWN));assert.match(out.warnings[0],/^x, y: shown as finished/);
 });
 test('automatic quality steps down only after a slow second',()=>{
   const play=(watch,fps,seconds,from=0)=>{let changed=0;for(let i=0;i<=fps*seconds;i++)if(watch.saw(from+i,from*1000+i*1000/fps,30))changed++;return changed;};
