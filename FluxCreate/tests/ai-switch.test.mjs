@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import http from 'node:http';
-import {mkdtempSync,rmSync,mkdirSync,writeFileSync} from 'node:fs';
+import fs,{mkdtempSync,rmSync,mkdirSync} from 'node:fs';
+import {syncBuiltinESMExports} from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import {createLabService} from '../../FluxLab/server/service.mjs';
@@ -33,9 +34,11 @@ const listen=async(t,handler)=>{const server=http.createServer(handler);await ne
 const post=(url,body,headers={})=>fetch(url,{method:'POST',headers:{origin:new URL(url).origin,'Content-Type':'application/json',...headers},body:JSON.stringify(body)});
 
 test('AI is on until someone turns it off, and a switch that cannot be read counts as off',async t=>{
- const file=ownSwitch(t);assert.deepEqual(readAISwitch(),{on:true,scope:'computer',locked:false});
+ ownSwitch(t);assert.deepEqual(readAISwitch(),{on:true,scope:'computer',locked:false});
  await setAISwitch(false);assert.equal(readAISwitch().on,false);await setAISwitch(false);await setAISwitch(true);await setAISwitch(true);assert.equal(readAISwitch().on,true);
- writeFileSync(file+'x','');process.env.FLUXCREATE_AI_SWITCH_FILE=path.join(file+'x','inside-a-file');assert.equal(readAISwitch().on,false);
+ // Windows and Linux report unreadable paths differently, so the refusal itself is supplied here.
+ const real=fs.statSync,refuse=code=>{fs.statSync=()=>{throw Object.assign(Error(code),{code});};syncBuiltinESMExports();};
+ try{refuse('EPERM');assert.equal(readAISwitch().on,false);refuse('ENOENT');assert.equal(readAISwitch().on,true);}finally{fs.statSync=real;syncBuiltinESMExports();}
 });
 test('nothing is sent or recorded while AI is off, for every kind of request',async t=>{
  const {lab,paid}=await fixture(t);await setAISwitch(false);
