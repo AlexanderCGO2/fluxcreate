@@ -11,6 +11,7 @@ const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFg
 const catalog={data:[
  {id:'test/text',type:'language',modalities:{output:['text']},pricing:{input:'0.000001',output:'0.0001'}},
  {id:'test/image',type:'image',modalities:{output:['image']},pricing:{image:'0.5'}},
+ {id:'openai/gpt-image-2',type:'image',modalities:{output:['image']},pricing:{image:'0.04'}},
  {id:'test/unpriced',type:'image',modalities:{output:['image']},pricing:{}},
  {id:'test/video',type:'video',pricing:{video_duration_pricing:[{cost_per_second:'0.1'}]},video_capabilities:{supported_operations:['text-to-video'],supported_durations_seconds:[4]}}]};
 const json=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'content-type':'application/json'}});
@@ -153,4 +154,25 @@ test('stored media expires after seven days but the record stays',async t=>{
 test('an edit records the source picture only as a hash',async t=>{
  const {lab}=await fixture(t,{reply:()=>json({error:'x'},400)});const catalogModel=await lab.models();assert.ok(catalogModel.models.length);
  await assert.rejects(lab.editImage({model:'test/image',prompt:'Warmer',referenceImage:'data:image/png;base64,'+png},{jobId:randomUUID()}));assert.ok(!JSON.stringify(await lab.jobs.list()).includes(png));
+});
+
+test('an editor proposal is recorded, limited and replayed like any other paid request',async t=>{
+ const {lab}=await fixture(t),id=randomUUID();let asked=0;
+ const ask=async(input,{beforeSubmit})=>{await beforeSubmit({model:'test/text',prompt:'p'.repeat(3000),maxOutputTokens:1000});asked++;return{summary:'Colder',commands:[],routing:{model:'test/text',provider:'test',gateway:'Vercel AI Gateway'},usage:{inputTokens:1000,outputTokens:100}};};
+ const body={intent:'make it colder',job:{approvedAt:new Date().toISOString()}},options={jobId:id,app:'fluxoto',plan:ask},first=await lab.plan(body,options);
+ assert.equal(first.aiRecord.model,'test/text');assert.ok(first.aiRecord.approval.at);assert.deepEqual(await lab.plan(body,options),first);assert.equal(asked,1);
+ const {job}=await lab.jobs.status({id});assert.equal(job.operation,'plan');assert.equal(job.app,'fluxoto');assert.equal(job.prompt,'make it colder');assert.equal(job.cost.countedUsd,0.011);
+ await limits(lab,{perRequestUsd:0.01});await assert.rejects(lab.plan(body,{...options,jobId:randomUUID()}),e=>e.status===402&&e.outcome==='rejected');assert.equal(asked,1);
+});
+test('a starting photo is noted by its fingerprint, never kept in the history',async t=>{
+ const {lab}=await fixture(t),id=randomUUID(),src='data:image/png;base64,'+png;
+ await assert.rejects(lab.startVideo({kind:'video',model:'test/video',prompt:'Slow push in.',requestId:id,image:src}));
+ const started=withJobs({...lab,startVideo:async(body,{beforeSubmit})=>{const {job,...request}=body;await beforeSubmit({request,model:{}});return{status:'pending',ticket:'t'};}},{store:async()=>store2});
+ const store2=await openJobStore({file:':memory:'});t.after(()=>store2.close());await started.startVideo({kind:'video',model:'test/video',prompt:'Slow push in.',requestId:id,image:src});
+ const {job}=await started.jobs.status({id});assert.equal(job.sourceSha256.length,64);assert.ok(!JSON.stringify(job).includes(png.slice(0,40)));
+});
+test('an image edit with an area is recorded, and the picture itself is not kept in the history',async t=>{
+ const {lab,calls}=await fixture(t),id=randomUUID(),src='data:image/png;base64,'+png,body={model:'openai/gpt-image-2',prompt:'Remove it.',referenceImage:src,mask:src,job:{id}};
+ const first=await lab.editImage(body);assert.equal(first.aiRecord.operation,'edit');assert.deepEqual(await lab.editImage(body),first);assert.equal(calls.length,1);
+ const {job}=await lab.jobs.status({id});assert.equal(job.cost.countedUsd,0.04);assert.ok(!JSON.stringify(job).includes(png.slice(0,40)));
 });

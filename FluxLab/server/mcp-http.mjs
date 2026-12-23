@@ -45,10 +45,11 @@ export function createEditorMcpHandler({appId,service=createJobLab(),editor,ledg
    const requestId=body.params?._meta?.['fluxcreate/requestId'];
    const paid=body.method==='tools/call'&&!['fluxlab_catalog','fluxlab_music_status'].includes(body.params?.name);
    if(paid&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId||''))throw new LabError('Include a unique AI request ID.');
+   const approvedAt=body.params?._meta?.['fluxcreate/approvedAt'],approval=typeof approvedAt==='string'?{approvedAt}:{};
    const once=(name,input,operation)=>ledger(`${appId}:${scope}:${requestId}`,{name,input},operation);
    const guarded={...service};
-   for(const name of ['generate','editImage','startVideo','generateAudio','generateMusic'])if(typeof service[name]==='function')guarded[name]=(input,options)=>once(name,input,()=>service[name](input,{...options,jobId:requestId,app:appId}));
-   const edit=editor?{...editor,plan:(input,options)=>once('edit',input,()=>editor.plan(input,options))}:undefined;
+   for(const name of ['generate','editImage','startVideo','generateAudio','generateMusic'])if(typeof service[name]==='function')guarded[name]=(input,options)=>once(name,input,()=>service[name](service.jobs?{...input,job:approval}:input,{...options,jobId:requestId,app:appId}));
+   const edit=editor?{...editor,plan:(input,options)=>once('edit',input,()=>editor.recorded&&service.plan?service.plan(service.jobs?{...input,job:approval}:input,{...options,jobId:requestId,app:appId,plan:editor.plan}):editor.plan(input,options))}:undefined;
    handler=createMcpHandler(()=>createMcpServer({service:guarded,connection:saved,signal:aborter.signal,editor:edit}),{legacy:'stateless',responseMode:'auto',maxRequestBodySize:LIMIT});
    const headers=new Headers();for(const[k,v]of Object.entries(req.headers))if(typeof v==='string')headers.set(k,v);
    const request=new Request(expected+req.url,{method:'POST',headers,body:encoded,signal:aborter.signal});

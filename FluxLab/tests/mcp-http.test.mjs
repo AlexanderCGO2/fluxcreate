@@ -4,6 +4,7 @@ import http from 'node:http';
 import {randomUUID} from 'node:crypto';
 import {Client,StreamableHTTPClientTransport} from '@modelcontextprotocol/client';
 import {createEditorMcpHandler,createRequestLedger} from '../server/mcp-http.mjs';
+import {LabError} from '../server/service.mjs';
 import {connectEditorMcp} from '../src/mcp-client.mjs';
 const connection=key=>({apiKey:key,scopeId:key,available:true,mode:'personal'});
 async function fixture(t,{service={},editor}={}){
@@ -27,3 +28,13 @@ test('browser client uses the official transport and cancellation reaches reques
  let aborted=false;const {endpoint,origin}=await fixture(t,{service:{generate:async(args,{signal})=>new Promise((resolve,reject)=>{signal.addEventListener('abort',()=>{aborted=true;reject(Error('cancelled'));},{once:true});})}});const controller=new AbortController();const client=await connectEditorMcp(endpoint,{origin,signal:controller.signal,fetchImpl:(url,init)=>fetch(url,{...init,headers:{...Object.fromEntries(new Headers(init.headers)),origin}})});const request=client.call('fluxlab_generate',{kind:'text',model:'test/text',prompt:'wait'},{requestId:randomUUID()});setTimeout(()=>controller.abort(),30);await assert.rejects(request);await new Promise(r=>setTimeout(r,50));assert.equal(aborted,true);await client.close();
 });
 test('ledger retains uncertain failures and rejects bounded overflow',async()=>{const once=createRequestLedger({maxEntries:1});let count=0;const run=()=>{count++;throw Error('uncertain');};await assert.rejects(once('one',{},run));await assert.rejects(once('one',{},run));assert.equal(count,1);await assert.rejects(once('two',{},()=>1),/cache is full/);});
+
+test('a person\u2019s approval time reaches the job record, and a refusal says whether it was charged',async t=>{
+ const seen=[],{endpoint,origin}=await fixture(t,{service:{jobs:{},generate:async(args,options)=>{seen.push(args.job,options.app);throw Object.assign(new LabError('Refused.',402),{outcome:'rejected'});}}});
+ const client=await connectEditorMcp(endpoint,{origin,fetchImpl:(url,init)=>fetch(url,{...init,headers:{...Object.fromEntries(new Headers(init.headers)),origin}})});t.after(()=>client.close());
+ const approvedAt=new Date().toISOString();await assert.rejects(client.call('fluxlab_generate',{kind:'text',model:'test/text',prompt:'hi'},{requestId:randomUUID(),approvedAt}),e=>e.outcome==='rejected'&&e.message==='Refused.');assert.deepEqual(seen,[{approvedAt},'fluxoto']);
+});
+test('an editor planner that reports its cost goes through the job records',async t=>{
+ const ids=[],{client}=await fixture(t,{service:{jobs:{},plan:async(input,{jobId,plan})=>{ids.push(jobId);return plan(input,{connection:{apiKey:'x'}});}},editor:{appId:'fluxoto',recorded:true,plan:async()=>({summary:'ok',commands:[]})}}),c=await client(),id=randomUUID();
+ const planned=await c.callTool({name:'fluxcreate_edit',arguments:{request:{intent:'colder'}},_meta:{'fluxcreate/requestId':id}});assert.equal(planned.structuredContent.summary,'ok');assert.deepEqual(ids,[id]);
+});

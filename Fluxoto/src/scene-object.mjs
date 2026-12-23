@@ -19,7 +19,7 @@ let held=null;
 const drop=()=>{held?.image.close();held=null;};
 // What hides the scene, as an opaque gray picture. Kept while someone moves a slider.
 async function cover(scene,photo){
-  const key=scene.order==='depth'?photo?.fx?.depth&&[photo.src,photo.fx.depth,photo.paint,photo.levels,photo.curves,photo.width,photo.height]:scene.order==='subject'?[scene.subject.src,scene.subject.strokes.length]:null;
+  const key=scene.order==='depth'?photo?.fx?.depth&&[photo.src,photo.repairs,photo.fx.depth,photo.paint,photo.levels,photo.curves,photo.width,photo.height]:scene.order==='subject'?[scene.subject.src,scene.subject.strokes.length]:null;
   if(!key){drop();return{};}
   if(!held||held.order!==scene.order||key.length!==held.key.length||key.some((v,i)=>v!==held.key[i]&&JSON.stringify(v)!==JSON.stringify(held.key[i]))){
     let picture;if(scene.order==='depth'){await readyImages({layers:[photo]});picture=depthCanvas(photo,{edge:2048});if(!picture)throw Error('The depth map is still opening. Try again.');}

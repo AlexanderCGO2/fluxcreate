@@ -16,7 +16,7 @@ async function openPicture(file){
 // The person brings a reference and says what to borrow. The result is ordinary effects, measured on this device without AI.
 export function LookMatch({layer,others,disabled,onDraft,onCommit,onError}){
   const [match,setMatch]=useState(null),[parts,setParts]=useState(['light','color']),[strength,setStrength]=useState(70),[busy,setBusy]=useState(false),file=useRef(),latest=useRef(layer),turn=useRef(0);latest.current=layer;
-  const about=[layer.fx,layer.src,layer.paint,layer.levels,layer.curves,layer.mask,layer.brightness,layer.contrast,layer.saturation,layer.blur],known=useRef(about);
+  const about=[layer.fx,layer.src,layer.repairs,layer.paint,layer.levels,layer.curves,layer.mask,layer.brightness,layer.contrast,layer.saturation,layer.blur],known=useRef(about);
   // Any other change to the photo ends the preview, because the measurements no longer fit.
   useEffect(()=>{if(known.current.every((v,i)=>v===about[i]))return;known.current=about;turn.current++;setBusy(false);if(match){setMatch(null);onDraft(null);}},about);
   useEffect(()=>()=>{turn.current++;},[]);
