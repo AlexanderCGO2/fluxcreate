@@ -69,6 +69,12 @@ The catalog contains 25 operator types: Geometry primitive, Surface material, Sc
 
 The solvers run at 60 fixed steps per second in background workers, with half-second checkpoints. The viewport shows calculation progress when seeking ahead; playing, rewinding and seeking to the same frame reproduce the same state. Changing physics inputs or emission/collider tracks rebuilds the cache. Color, opacity and particle lifetime styling update without restarting it. Node layout, labels, project name and timeline duration do not restart workers. Falling drops start with a spherical lattice at rest spacing. Simulation state is reconstructed from saved graph parameters rather than stored in the project file.
 
+## Pictures and transparent output
+
+Open **Picture** in the toolbar to build effects into a photo or a clip. The canvas and exports take its framing. A **Subject mask** hides effects behind the person or object you choose; a **Depth map** hides them behind anything nearer to the camera. Set the distances in metres from the camera. Under **Export → Background**, choose **Transparent** to save only the effects as PNG, PNG frames or WebM with alpha.
+
+Formats, limits and how the layers are combined are in [Picture scenes and transparent output](docs/PICTURE-SCENES.md).
+
 ## Saving and exporting
 
 Open **Export** for these options:
@@ -118,6 +124,7 @@ node scripts/animation-smoke.mjs --staging
 node scripts/opacity-smoke.mjs --staging
 node scripts/particle-controls-smoke.mjs --staging
 node scripts/studio-smoke.mjs --staging
+node scripts/picture-smoke.mjs --staging
 node scripts/graph-smoke.mjs
 node scripts/graph-editor-smoke.mjs --staging
 node scripts/libraries-smoke.mjs --staging
