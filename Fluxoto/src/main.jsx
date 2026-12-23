@@ -37,6 +37,7 @@ import {effectsSupport} from './effect-renderer.mjs';
 import {EFFECTS,hasActiveStack,newEffect} from '../../FluxFX/format.mjs';
 import {depthAt} from '../../FluxFX/depth.mjs';
 import {SmartSelect} from './SmartSelect.jsx';
+import {LookMatch} from './LookMatch.jsx';
 import {DepthStudio,DepthView,DepthPlacement,LightHandle} from './DepthStudio.jsx';
 import {photoBehind,placeInDepth} from './depth-tools.mjs';
 import {invertMatrix,layerMatrix,mapPoint} from './smart-select.mjs';
@@ -180,6 +181,7 @@ function App(){
           {layer.suiteSource&&<SuiteObjectControls source={layer.suiteSource} disabled={!loaded||!!recovery||layer.locked||importBusy} getRevision={objectVersion} onRefresh={p=>placeObject(p,objectSelection.current)} onError={notice}/>}
           {layer.type==='image'&&!layer.suiteSource&&<PhotoSourceControls key={layer.id} layer={layer} revision={revision.current} disabled={!loaded||!!recovery||layer.locked||importBusy} getRevision={objectVersion} onError={notice} onReplace={(src,id)=>{if(gesture.current){notice('Finish the current gesture before replacing this photo.');return false;}try{return commit(replacePhotoSource(projectRef.current,id,src));}catch(error){notice(error.message);return false;}}}/>}
           {layer.type==='image'&&!!layer.src&&<DepthStudio key={'depth-'+layer.id} layer={layer} disabled={!loaded||!!recovery||layer.locked||importBusy} showing={depthShown} onShow={setDepthShown} onDepth={setDepth} onAdd={addFx} onError={notice}/>}
+          {layer.type==='image'&&!!layer.src&&<LookMatch key={'match-'+layer.id} layer={layer} others={project.layers.filter(l=>l.type==='image'&&l.src&&l.id!==layer.id)} disabled={!loaded||!!recovery||layer.locked||importBusy} onDraft={fx=>setFxDraft(fx?{id:layer.id,fx}:null)} onCommit={commitFx} onError={notice}/>}
           {layer.type==='image'&&<EffectStack key={'fx-'+layer.id} layer={layer} live={liveFx} open={fxOpen} onOpen={setFxOpen} picking={picking} onPick={setPicking} disabled={!loaded||!!recovery||layer.locked||importBusy} support={layer.fx?effectsSupport():{supported:true}} problem={fxProblem} maskTarget={fxTarget?.id??null} hasSelection={!!pixelSelection} compare={compare} onCompare={setCompare} onOriginal={setOriginal} onError={notice} onDraft={fx=>setFxDraft({id:layer.id,fx})} onCommit={commitFx} onMask={effectMask}/>}
           <fieldset disabled={layer.locked}>
           {layer.type==='text'&&<><label className="oto-text-content"><span>Content</span><textarea aria-label="Text content" value={layer.text} onChange={e=>patch({text:e.target.value})}/></label><div className="oto-font-row"><select aria-label="Font family" value={layer.fontFamily} onChange={e=>patch({fontFamily:e.target.value})}>{['Arial','Georgia','Times New Roman','Verdana','Courier New'].map(f=><option key={f}>{f}</option>)}{!['Arial','Georgia','Times New Roman','Verdana','Courier New'].includes(layer.fontFamily)&&<option>{layer.fontFamily}</option>}</select><Field label="Font size" value={layer.fontSize} min={1} max={4000} onChange={fontSize=>patch({fontSize})}/></div></>}
