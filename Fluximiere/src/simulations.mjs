@@ -13,6 +13,8 @@ export const startsRunning=kind=>RUNNING[kind];
 export const isStill=scene=>!!scene&&!SCENES[scene.kind].controls.moment;
 /** Settings that may change over time. The others describe the simulation itself, and changing those would start it again. */
 export const movable=kind=>({x:PLACEMENT.x,y:PLACEMENT.y,size:PLACEMENT.size,...(kind==='type'?{turn:SCENES.type.controls.turn,tilt:SCENES.type.controls.tilt}:{})});
+/** Water shows what is below it, bent and mirrored, so its picture has to follow every change there. */
+export const seesThrough=scene=>scene?.kind==='water';
 const PLACE=['x','y','size'];
 
 function normalizeKeys(raw,kind){
