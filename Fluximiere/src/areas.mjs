@@ -73,7 +73,7 @@ export const OUTLINE_LIMITS=Object.freeze({outlines:64,frames:20000,characters:4
 /** frames[i] is the outline on picture first+i of the footage, '' where the object is not visible. */
 export function normalizeOutlines(raw,clips,assets){
   if(raw===undefined)raw=[];if(!Array.isArray(raw)||raw.length>1000)fail('Invalid outlines.');
-  const used=new Set(clips.flatMap(c=>c.fx?.effects.map(e=>e.area?.outline).filter(Boolean)??[])),seen=new Set();let size=0;
+  const used=new Set(clips.flatMap(c=>[c.scene?.behind,...(c.fx?.effects.map(e=>e.area?.outline)??[])].filter(Boolean))),seen=new Set();let size=0;
   const list=raw.filter(o=>used.has(o?.id)).map(o=>{
     if(seen.has(o.id))fail('Duplicate outline.');seen.add(o.id);if(typeof o.name!=='string'||o.name.length>120||typeof o.assetId!=='string')fail('Invalid outline.');
     if(!Array.isArray(o.frames)||!o.frames.length||o.frames.length>OUTLINE_LIMITS.frames||o.frames.some(f=>typeof f!=='string'||!/^[a-z\d+/]*=*$/i.test(f)))fail('Invalid outline.');
@@ -95,6 +95,8 @@ export function withFrames(outline,at,frames){
   for(let i=1;i<out.length;i++)out[i]??=out[i-1];for(let i=out.length-2;i>=0;i--)out[i]??=out[i+1];return {...outline,first,frames:out};
 }
 
+/** Where the footage of a clip lies in the sequence: its middle, size and turn. Outlines are shares of this. */
+export function footageFrame(clip,asset){const w=asset?.width||clip.width,h=asset?.height||clip.height,f=Math.min(clip.width/w,clip.height/h);return {x:clip.x,y:clip.y,turn:clip.rotation,w:w*f,h:h*f};}
 /** Draws the area in white on an empty canvas of the picture's shape. */
 export function paintArea(ctx,width,height,shape,data){
   ctx.clearRect(0,0,width,height);ctx.fillStyle='#fff';ctx.beginPath();

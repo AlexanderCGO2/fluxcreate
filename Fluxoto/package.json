@@ -22,6 +22,7 @@
     "test:effects-engine": "node scripts/effects-engine-smoke.mjs",
     "test:photo-tools": "node scripts/photo-tools-smoke.mjs",
     "test:look-match": "node scripts/look-match-smoke.mjs",
+    "test:start-finish": "node scripts/start-finish-smoke.mjs",
     "test:direction": "node scripts/direction-smoke.mjs",
     "test:simulations": "node scripts/simulations-smoke.mjs",
     "test:ai-worker": "node scripts/ai-worker-smoke.mjs",

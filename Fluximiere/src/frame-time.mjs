@@ -1,3 +1,5 @@
+import {isStill,shiftKeyframes} from './simulations.mjs';
+
 // Sequence times are stored in seconds, but every decision about which frame is showing is made in whole frames.
 // Seconds such as 7/30+2/30 land a rounding error away from 9/30; comparing them directly blanks or repeats a frame at a cut.
 
@@ -6,6 +8,8 @@
 export const SOURCE_FRAME_EPSILON=1e-3;
 // Tolerance in frames for a time that should sit exactly on a frame boundary.
 const GRID=1e-3;
+/** Clips with a running time of their own, so a trim at the start also moves where they start. */
+export const isTimed=clip=>clip.type==='video'||clip.type==='audio'||clip.type==='scene';
 const NTSC_RATES=[24,30,48,60,120];
 const ntscBase=fps=>NTSC_RATES.find(rate=>Math.abs(fps-rate*1000/1001)<.001)??0;
 
@@ -48,10 +52,11 @@ export function dragClip(clip,mode,seconds,fps){
   const end=clip.start+clip.duration;
   if(mode==='move')return {...clip,start:Math.max(0,snapTime(clip.start+seconds,fps))};
   if(mode==='out'){const duration=Math.max(.01,1/fps,snapTime(end+seconds,fps)-clip.start);return {...clip,duration,fadeIn:Math.min(clip.fadeIn,duration),fadeOut:Math.min(clip.fadeOut,duration)};}
-  const timed=['video','audio'].includes(clip.type),earliest=timed?Math.max(0,clip.start-clip.sourceIn/clip.playbackRate):0;
+  const timed=isTimed(clip),still=timed&&clip.scene&&isStill(clip.scene),earliest=timed&&!still?Math.max(0,clip.start-clip.sourceIn/clip.playbackRate):0;
   // Bounds are rounded inwards so a clamped edge is still a whole frame.
   const first=Math.max(0,Math.ceil(earliest*fps-GRID)),last=Math.ceil(end*fps-GRID)-1,start=Math.max(first,Math.min(last,Math.round((clip.start+seconds)*fps)))/fps,duration=Math.max(.01,end-start);
-  return {...clip,...(clip.fx?{fxOffset:(clip.fxOffset??0)+start-clip.start}:{}),start,duration,sourceIn:timed?Math.max(0,clip.sourceIn+(start-clip.start)*clip.playbackRate):clip.sourceIn,fadeIn:Math.min(clip.fadeIn,duration),fadeOut:Math.min(clip.fadeOut,duration)};
+  const from=clip.sourceIn+(start-clip.start)*clip.playbackRate,early=still?Math.min(0,from):0;
+  return {...clip,...(early?{scene:shiftKeyframes(clip.scene,-early)}:{}),...(clip.fx?{fxOffset:(clip.fxOffset??0)+start-clip.start}:{}),start,duration,sourceIn:timed?Math.max(0,from):clip.sourceIn,fadeIn:Math.min(clip.fadeIn,duration),fadeOut:Math.min(clip.fadeOut,duration)};
 }
 
 /** Labels count whole frames. 29.97, 59.94 and 119.88 use drop-frame labels (;) so they keep up with the clock. */
