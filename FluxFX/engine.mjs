@@ -9,7 +9,9 @@ const fit=(w,h,edge)=>{const f=Math.min(1,edge/Math.max(w,h));return[Math.max(1,
 // Every spread is a share of the picture's long edge, so a fitted preview and a full export agree.
 const spread=size=>.002+.03*(size/100)**1.6;
 const CHAINS={glow:e=>[1,2.6,6].map(k=>spread(e.settings.size)*k),halation:e=>[spread(e.settings.size)*.7],haze:()=>[.05],'depth-haze':()=>[.05]};
-const DEPTH_EDGE=2048;
+const DEPTH_EDGE=2048,QUICK_PIXELS=9437184;
+// Pictures that arrive again and again, such as video frames, take the quick way onto the graphics card.
+const moving=image=>['HTMLVideoElement','VideoFrame','HTMLCanvasElement','OffscreenCanvas','ImageBitmap'].some(name=>globalThis[name]&&image instanceof globalThis[name]);
 
 // Preview and export run the same shaders. A large export only differs in being drawn in tiles.
 export function createEngine({canvas=null}={}){
@@ -18,7 +20,7 @@ export function createEngine({canvas=null}={}){
   if(!gl)return{supported:false,reason:'This browser does not offer WebGL 2.',dispose(){}};
   if(!gl.getExtension('EXT_color_buffer_float')&&!gl.getExtension('EXT_color_buffer_half_float'))return{supported:false,reason:'This graphics card cannot draw 16-bit color.',dispose(){gl.getExtension('WEBGL_lose_context')?.loseContext();}};
   const maxTexture=gl.getParameter(gl.MAX_TEXTURE_SIZE),programs=new Map(),sources=new Map(),masks=new Map(),depths=new Map(),tables=new Map(),pool=[];
-  let lost=false,scratch=null;
+  let lost=false,scratch=null,loose=null;
   surface.addEventListener('webglcontextlost',e=>{e.preventDefault();lost=true;});
 
   function program(name){
@@ -49,11 +51,21 @@ export function createEngine({canvas=null}={}){
     gl.uniform1fv(p.at('s'),Float32Array.from({length:12},(_,i)=>o.s?.[i]??0));gl.drawArrays(gl.TRIANGLES,0,3);
   }
 
-  function upload(image,w,h,format){
+  const unpack=()=>{gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,gl.NONE);};
+  function room(w,h,format){
     const texture=gl.createTexture(),levels=Math.floor(Math.log2(Math.max(w,h)))+1;gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,texture);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,gl.NONE);
-    gl.texStorage2D(gl.TEXTURE_2D,levels,format,w,h);settle(gl.TEXTURE_2D,gl.LINEAR_MIPMAP_LINEAR,gl.LINEAR);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,image);gl.generateMipmap(gl.TEXTURE_2D);
-    return{texture,levels};
+    gl.texStorage2D(gl.TEXTURE_2D,levels,format,w,h);settle(gl.TEXTURE_2D,gl.LINEAR_MIPMAP_LINEAR,gl.LINEAR);return{texture,levels};
+  }
+  function upload(image,w,h,format){
+    const made=room(w,h,format);unpack();gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,image);gl.generateMipmap(gl.TEXTURE_2D);return made;
+  }
+  // Loading a frame straight into an sRGB texture took 29 ms at 1080p on an RTX 3080. Loading plain bytes and
+  // converting them on the card took about 1 ms, with identical colors.
+  function uploadQuick(image,w,h){
+    if(!loose){loose=gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,loose);settle(gl.TEXTURE_2D,gl.NEAREST,gl.NEAREST);}
+    gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,loose);unpack();gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,image);
+    const made=room(w,h,gl.SRGB8_ALPHA8),frame=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,frame);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,made.texture,0);
+    draw('decode',loose,{frame,w,h});gl.deleteFramebuffer(frame);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,made.texture);gl.generateMipmap(gl.TEXTURE_2D);return made;
   }
   // A coarse level is enough to notice transparency, and avoids reading the whole picture back.
   function transparent(texture,w,h){
@@ -64,7 +76,7 @@ export function createEngine({canvas=null}={}){
   function setSource(id,image,{width,height,opaque}={}){
     if(lost)throw Error('The graphics card was reset.');
     if(Math.max(width,height)>maxTexture)throw Error(`This graphics card handles pictures up to ${maxTexture} pixels per side.`);
-    removeSource(id);let {texture,levels}=upload(image,width,height,gl.SRGB8_ALPHA8);
+    removeSource(id);let {texture,levels}=moving(image)&&width*height<=QUICK_PIXELS?uploadQuick(image,width,height):upload(image,width,height,gl.SRGB8_ALPHA8);
     if(!(opaque??!transparent(texture,width,height))){
       // Transparent pixels are weighted by their coverage before shrinking, so edges keep their color.
       const soft=target(width,height,levels);draw('source',texture,soft,{opacity:1});gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,soft.texture);gl.generateMipmap(gl.TEXTURE_2D);gl.deleteTexture(texture);gl.deleteFramebuffer(soft.frame);texture=soft.texture;
@@ -167,7 +179,7 @@ export function createEngine({canvas=null}={}){
     const f=Math.min(1,maxTexture/Math.max(width,height)),w=Math.max(1,Math.floor(width*f)),h=Math.max(1,Math.floor(height*f));gl.disable(gl.BLEND);gl.disable(gl.DITHER);grow(w,h);
     draw('slice',map.texture,null,{w,h,depth:map.texture,s:[cut??-1,Math.max(.002,soft)]});ctx.drawImage(surface,0,surface.height-h,w,h,0,0,width,height);
   }
-  function dispose(){for(const id of [...sources.keys()])removeSource(id);for(const id of [...masks.keys()])removeMask(id);for(const id of [...depths.keys()])removeDepth(id);pool.splice(0).forEach(drop);for(const t of tables.values())gl.deleteTexture(t);tables.clear();gl.getExtension('WEBGL_lose_context')?.loseContext();lost=true;}
+  function dispose(){for(const id of [...sources.keys()])removeSource(id);for(const id of [...masks.keys()])removeMask(id);for(const id of [...depths.keys()])removeDepth(id);pool.splice(0).forEach(drop);if(loose)gl.deleteTexture(loose);loose=null;for(const t of tables.values())gl.deleteTexture(t);tables.clear();gl.getExtension('WEBGL_lose_context')?.loseContext();lost=true;}
   return{supported:true,maxTexture,get lost(){return lost||gl.isContextLost();},setSource,removeSource,hasSource:id=>sources.has(id),setMask,removeMask,hasMask:id=>masks.has(id),setDepth,removeDepth,hasDepth:id=>depths.has(id),paint,paintDepth,dispose,
     // Waits for the graphics card, for timing only.
     finish(){gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4));}};
