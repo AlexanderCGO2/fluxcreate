@@ -1,4 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {randomUUID} from 'node:crypto';
+import {defaults,paramSchema} from '../src/engine/catalog.ts';
 import {createProject,parseProject,applyPatch,validateProject,makeNode,edge} from '../src/engine/project.ts';
 import {GraphEvaluator} from '../src/engine/evaluator.ts';
 import {effectCommands} from '../src/engine/creative.ts';
@@ -48,4 +49,7 @@ test('Saved camera targets follow their parent transform',()=>{
  setSceneCamera(camera,{x:2,y:1,z:5,targetX:0,targetY:0,targetZ:0,fov:38});parent.updateMatrixWorld(true);
  const position=camera.getWorldPosition(new THREE.Vector3()),direction=camera.getWorldDirection(new THREE.Vector3()),target=parent.localToWorld(new THREE.Vector3());
  assert(direction.distanceTo(target.sub(position).normalize())<1e-6);assert.deepEqual(camera.position.toArray(),[2,1,5]);
+});
+test('objects can turn by fractions of a degree',()=>{
+ for(const type of ['transform','primitive','studioImage'])for(const param of ['rotateX','rotateY','rotateZ']){const params={...defaults(type),[param]:12.35};assert.ok(paramSchema(type).safeParse(params).success,type+' '+param);assert.equal(paramSchema(type).safeParse({...params,[param]:180.1}).success,false);}
 });
