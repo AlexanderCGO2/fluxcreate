@@ -26,11 +26,13 @@ export async function drawExactFrame(ctx,project,time,pool,signal,videoFrames){
   for(const clip of project.clips.filter(c=>c.type==='scene'&&clipShows(c,time,project.fps))){check(signal);await pool.scenes.exact(clip,time,sceneSize(clip,width/project.width,height/project.height,ctx.canvas),signal);}
   drawFrame(ctx,project,time,pool,{silent:true,videoFrames,strict:true});
 }
-export async function exportStill(project,time,signal){
+/** One frame at full size, on a canvas of its own. */
+export async function drawStill(project,time,signal){
   const canvas=document.createElement('canvas');canvas.width=project.width;canvas.height=project.height;const pool=new MediaPool(),{SequentialVideoFrames}=await import('./sequential-video.mjs'),decoder=new SequentialVideoFrames();
   // Use the movie decoder: a seeked video element can still hand over its previous picture.
-  try{const videoFrames=await decoder.frame(project,frameIndex(time,project.fps),signal);await drawExactFrame(canvas.getContext('2d'),project,time,pool,signal,videoFrames);return await new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('The frame could not be exported.')),'image/png'));}finally{pool.dispose();await decoder.dispose();}
+  try{const videoFrames=await decoder.frame(project,frameIndex(time,project.fps),signal);await drawExactFrame(canvas.getContext('2d'),project,time,pool,signal,videoFrames);return canvas;}finally{pool.dispose();await decoder.dispose();}
 }
+export async function exportStill(project,time,signal){const canvas=await drawStill(project,time,signal);return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('The frame could not be exported.')),'image/png'));}
 export const exportPreciseWebM=(project,onProgress,signal)=>exportPrecise(project,onProgress,signal,{container:'webm'});
 export const exportPreciseMP4=(project,onProgress,signal)=>exportPrecise(project,onProgress,signal,{container:'mp4'});
 export async function exportPrecise(project,onProgress=()=>{},signal,{container='webm'}={}){
