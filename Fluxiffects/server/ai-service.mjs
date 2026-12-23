@@ -1,5 +1,6 @@
 import {snapshotCloudflare,cloudflareFor} from '../../FluxCreate/server/cloudflare-connection.mjs';
 import {providerRefused} from '../../FluxCreate/server/ai-routing.mjs';
+import {offStatus} from '../../FluxCreate/server/ai-switch.mjs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {fileURLToPath, pathToFileURL} from 'node:url';
@@ -19,6 +20,9 @@ const shortText = (value, label, max, optional = false) => {
 const snapshotConnection=value=>value===undefined?undefined:Object.freeze({apiKey:typeof value?.apiKey==='string'&&value.apiKey.length<=4096&&!/\s/.test(value.apiKey)?value.apiKey:'',model:typeof value?.model==='string'&&value.model.length<=200&&value.model?value.model:'anthropic/claude-sonnet-5',scopeId:typeof value?.scopeId==='string'?value.scopeId.slice(0,200):'',available:value?.available!==false,cloudflare:snapshotCloudflare(value?.cloudflare)});
 const connectionScope=value=>value===undefined?'suite':createHash('sha256').update(value.apiKey+'\0'+value.scopeId).digest('hex');
 export async function connectionStatus(connection) {
+  return {...await readConnection(connection), ...offStatus()};
+}
+async function readConnection(connection) {
   if(connection!==undefined){const value=snapshotConnection(connection);return {available:!!value.apiKey&&value.available,provider:'Flux / AI Gateway',model:value.model,...(!value.apiKey||!value.available?{reason:'Connect your AI Gateway account in Settings to enable AI.'}:{})};}
   let reason;
   try {

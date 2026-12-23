@@ -71,6 +71,7 @@ It borrows overall tone and tint. It does not know what is in a picture, so a gr
 
 - Nothing is downloaded until someone agrees. `status(job)` says how large the download is.
 - Addresses are pinned to one revision. Every file is checked against its size and SHA-256 before use, then kept in the browser's cache, so it works without a connection.
+- `createModelClient({allowed})` can refuse by throwing before a worker starts, and `stop()` ends running work. The studios use both for the one AI switch in General settings.
 - Pictures are never sent anywhere. The worker reads them on the device.
 - The studio's build must bundle `ai/worker.mjs` as `ai-worker.js` and copy `ai-runtime.wasm` and `ai-correct.onnx` beside it. See `FluxCreate/scripts/build.mjs`.
 - Most model files come from Hugging Face repositories of individual publishers. If one disappears, host a copy and change its address.
