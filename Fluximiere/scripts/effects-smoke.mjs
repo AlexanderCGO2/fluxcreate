@@ -309,6 +309,22 @@ try{
   const make=behind=>sequence(src,[video('footage',0,30,10),run('smoke',0,30,{sourceIn:3,scene:behind?{behind:'o'}:{}},thick)],{outlines}),read=p=>page.evaluate(async p=>{const s=await fxTest.still(p,.5);return [fxTest.mean(s,50,40,60,100),fxTest.mean(s,140,60,40,80)];},p),[plain,front,back]=[await read(base),await read(make(false)),await read(make(true))];
   assert.ok(Math.abs(front[0]-plain[0])>3,`in front ${front} from ${plain}`);assert.ok(Math.abs(back[0]-plain[0])<.2,`behind ${back} from ${plain}`);assert.ok(Math.abs(back[1]-front[1])<.2,`beside it ${back} against ${front}`);
  });
+ const water=(id,start,frames,extra,more={settings:{motion:'drop'}})=>run('water',start,frames,{id,name:id,sourceIn:.8,...extra},more),wet=(below,list=[water('wave',0,30)],extra)=>sequence(src,[...below,...list],extra);
+ await check('water shows the footage below it, bent, and follows every change there',async()=>{
+  const flat=color=>makeClip('card',{id:'bg',name:'bg',color,secondary:color,duration:1,x:W/2,y:H/2,width:W,height:H}),read=p=>page.evaluate(async([p,t])=>{const s=await fxTest.still(p,t),d=fxTest.pixels(s).data,sum=[0,0,0];for(let i=0;i<d.length;i+=4)for(let c=0;c<3;c++)sum[c]+=d[i+c]/(d.length/4);return sum;},[p,.2]);
+  // How much of the picture the water covers, from clear water over plain colors: its light has to come from them.
+  const [red,blue]=[await read(wet([flat('#c03020')])),await read(wet([flat('#2030c0')]))];assert.ok(red[0]>red[2]+60&&blue[2]>blue[0]+60,`${red} ${blue}`);
+  const inside=await page.evaluate(async([a,b,c,d])=>{const px=async p=>fxTest.pixels(await fxTest.still(p,.2)).data,[x,y,u,v]=[await px(a),await px(b),await px(c),await px(d)];let n=0,turned=0;for(let i=0;i<x.length;i+=4){const covered=Math.abs(x[i]-u[i])+Math.abs(x[i+1]-u[i+1])+Math.abs(x[i+2]-u[i+2])>12;if(!covered)continue;n++;if(Math.abs(x[i]-y[i])+Math.abs(x[i+1]-y[i+1])+Math.abs(x[i+2]-y[i+2])>12)turned++;}return [n,turned/n];},[wet([flat('#c03020')]),wet([flat('#2030c0')]),sequence(src,[flat('#c03020')]),sequence(src,[flat('#2030c0')])]);
+  assert.ok(inside[0]>200&&inside[1]>.8,`${inside}`);return `${(inside[1]*100).toFixed(0)}% of the water changes with the picture below`;
+ });
+ const deep=splitClip(wet([video('footage',0,30,10,{fx:stack(fx('exposure',{stops:0},{keyframes:{stops:[key(0,-1),key(1,.5)]}}))})],[water('wave',0,30,{opacity:.9,rotation:8,scene:{behind:'o'}}),run('smoke',0,30,{track:'V3',sourceIn:2}),water('second',10,20,{track:'V4',x:W*.6,width:W*.7,height:H*.7})],{outlines}),'wave',.5,'wave-b');
+ await check('water in the paused monitor and in a still is the same picture, also turned, stacked and split',async()=>{const worst=await same(deep,[0,5,14,15,16,29]);assert.ok(Math.max(...worst)<=1,`largest differences ${worst}`);await shot('water');return `largest difference ${Math.max(...worst)} of 255`;});
+ await check('a paused picture with water comes to rest',async()=>{
+  const drawn=await page.evaluate(async()=>{const c=CanvasRenderingContext2D.prototype,own=c.getImageData;let n=0;c.getImageData=function(...a){n++;return own.apply(this,a);};await new Promise(r=>setTimeout(r,1500));c.getImageData=own;return n;});assert.ok(drawn<=4,`${drawn} pictures were read while nothing changed`);
+ });
+ await check('a decoded movie with water matches the stills',async()=>{
+  const means=await page.evaluate(async p=>{const {frames}=await fxTest.movie(p),out=[];for(let i=0;i<frames.length;i+=7)out.push(fxTest.compare(fxTest.pixels(frames[i]),fxTest.pixels(await fxTest.still(p,i/30))).mean);return out;},deep);assert.ok(Math.max(...means)<6,`${means}`);return `mean difference up to ${Math.max(...means).toFixed(1)}`;
+ });
  await check('playback keeps the simulation moving',async()=>{
   await open(sequence(src,[makeClip('card',{id:'bg',name:'bg',color:'#203040',secondary:'#203040',duration:4,x:W/2,y:H/2,width:W,height:H}),run('smoke',0,120,{sourceIn:0},thick)],{duration:4}));await toStart();await page.waitForTimeout(500);await page.locator('.play-button').click();
   const seen=await page.evaluate(async()=>{const out=[];let last=null;for(let i=0;i<12;i++){await new Promise(r=>setTimeout(r,250));const now=fxTest.pixels(fxTest.monitor());if(last)out.push(fxTest.compare(last,now).mean);last=now;}return out;});await page.keyboard.press('Space');

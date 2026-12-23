@@ -5,6 +5,7 @@ import {showsEffects,canHaveDepth} from './effects.mjs';
 import {depthPicture} from './depths.mjs';
 import {outlineIndex} from './areas.mjs';
 import {SceneStage,sceneSize} from './scene-stage.mjs';
+import {seesThrough} from './simulations.mjs';
 import {EffectStage,changesNothing,LONGEST} from './effect-renderer.mjs';
 // The last paused position requested from each element. Browsers may report a rounded currentTime, so comparing against it alone could seek forever.
 const requested=new WeakMap();
@@ -82,7 +83,11 @@ export function graphicSize(clip){
   return [clip.width+48,Math.max(clip.height,clip.text.split('\n').length*clip.fontSize*1.12+clip.fontSize*.5)+48];
 }
 /** detail below 1 draws effects at a smaller size, for playback. strict makes a problem with effects an error instead of showing the plain picture; exports need that. */
-export function drawFrame(ctx,project,time,pool,{playing=false,speed=1,silent=false,videoFrames,detail=1,copies=false,strict=false}={}){
+export function drawFrame(ctx,project,time,pool,options){
+  for(const wait of frameSteps(ctx,project,time,pool,options))throw Error(`${wait.clip.name} was not ready to be drawn. Export again.`);
+}
+/** The same, with a stop at every simulation when strict: the caller answers with its exact picture. Only then is everything below it drawn, which water needs. */
+export function* frameSteps(ctx,project,time,pool,{playing=false,speed=1,silent=false,videoFrames,detail=1,copies=false,strict=false}={}){
   const clock=time,fps=project.fps;time=heldTime(time,fps);
   const upcoming=playing&&pool?project.clips.filter(c=>['video','image','scene'].includes(c.type)&&!clipShows(c,time,fps)&&c.start>time&&c.start-time<PREPARE*speed).sort((a,b)=>a.start-b.start).slice(0,MAX_PREPARED):[];
   pool?.pruneActive(project,time,upcoming);
@@ -96,7 +101,7 @@ export function drawFrame(ctx,project,time,pool,{playing=false,speed=1,silent=fa
     try{stage.draw(ctx,clip,{time,fps,outlines:project.outlines,depth:measured?depthPicture(measured,clip.type==='image'?0:outlineIndex(measured,sourceTime)):null,sourceTime,exact:!playing||strict,...options,width:Math.max(1,Math.round(wide*size)),height:Math.max(1,Math.round(tall*size))});return true;}
     catch(error){if(strict)throw error;problem=error.message;return false;}
   };
-  const active=new Set(),assets=new Map(project.assets.map(a=>[a.id,a]));const ordered=[...project.clips].sort((a,b)=>Number(a.track.slice(1))-Number(b.track.slice(1)));
+  let drawn=false;const active=new Set(),assets=new Map(project.assets.map(a=>[a.id,a]));const ordered=[...project.clips].sort((a,b)=>Number(a.track.slice(1))-Number(b.track.slice(1)));
   for(const clip of ordered){if(clip.type==='audio'||!clipShows(clip,time,fps))continue;const asset=assets.get(clip.assetId),decoded=videoFrames?.get(clip.id),opacity=activeOpacity(clip,time);
     if(clip.type==='adjustment'){
       // The finished picture so far goes through the effects and is laid over itself. Strength and fades mix the two.
@@ -104,15 +109,18 @@ export function drawFrame(ctx,project,time,pool,{playing=false,speed=1,silent=fa
       continue;
     }
     if(clip.type==='scene'){
-      let picture=stage?pool.scenes.get(clip,time,sceneSize(clip,sx,sy,ctx.canvas,detail)):null;
-      if(strict&&!picture?.exact)throw Error(picture?.problem||`${clip.name} was not ready to be drawn. Export again.`);
-      if(picture?.problem)problem=picture.problem;if(!picture?.canvas||!opacity)continue;
+      if(!stage||strict&&!opacity)continue;
+      // While playing, the next frame asks again anyway. A paused picture is only drawn again when something below really changed.
+      const size=sceneSize(clip,sx,sy,ctx.canvas,detail),below=drawn&&seesThrough(clip.scene)?pool.scenes.below(clip,ctx.canvas,project,size,strict||playing?`at ${time}`:undefined):null;
+      let picture=strict?yield {clip,size,below}:pool.scenes.get(clip,time,size,below);
+      if(picture.problem)problem=picture.problem;if(!picture.canvas||!opacity)continue;drawn=true;
       if(clip.scene.behind)picture=pool.scenes.behind(clip,time,project,picture);
       const {canvas,serial}=picture,box={x:-clip.width/2,y:-clip.height/2,w:clip.width,h:clip.height};
       ctx.save();ctx.globalAlpha=opacity;ctx.translate(clip.x,clip.y);ctx.rotate(clip.rotation*Math.PI/180);
       if(!withEffects(clip,{picture:()=>({image:canvas,width:canvas.width,height:canvas.height}),version:{serial},...box}))ctx.drawImage(canvas,box.x,box.y,box.w,box.h);
       ctx.restore();continue;
     }
+    if(opacity)drawn=true;
     let media=decoded?null:pool?.get(asset,clip.id),copy=null;
     if(media&&asset.type!=='image'){
       copy=copies?pool.getCopy(asset,clip.id):null;
