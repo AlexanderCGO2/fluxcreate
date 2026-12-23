@@ -1,6 +1,6 @@
 # FluxFX
 
-The effects engine shared by the FluxCreate studios. FluxFoto and FluxVideo use it; FluxEffects is meant to follow.
+The effects engine shared by the FluxCreate studios. FluxFoto, FluxVideo and FluxMotion use it; FluxEffects is meant to follow.
 
 It has three parts that can be used apart:
 
