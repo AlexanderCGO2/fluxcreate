@@ -47,7 +47,7 @@ export function validateProject(raw) {
   const layers=list(raw.layers,[],400).map(normalizeLayer),seen=new Set();for(const l of layers){if(seen.has(l.id))fail('Duplicate layer ids.');seen.add(l.id);}
   if(layers.reduce((sum,l)=>sum+suiteSourceBytes(l.suiteSource),0)>SUITE_SOURCE_LIMITS.projectBytes)fail('Embedded source documents in one canvas must total at most 32 MiB.');
   // Version 2 marks effect stacks and version 3 marks repairs or simulations, so every other file still opens in older copies.
-  return {format:'fluxoto-project',version:layers.some(l=>l.repairs||l.scene)?3:layers.some(l=>l.fx)?2:1,id:str(raw.id,uid(),100),name:str(raw.name,'Untitled canvas',240),width:num(raw.width,1200,1,8192),height:num(raw.height,1500,1,8192),background:color(raw.background,'#f4efe6'),layers};
+  return {format:'fluxoto-project',version:layers.some(l=>l.repairs||l.scene)?3:layers.some(l=>l.fx)?2:1,id:str(raw.id,uid(),100),name:str(raw.name,'Untitled canvas',240),width:num(raw.width,1200,1,8192),height:num(raw.height,1500,1,8192),background:color(raw.background,'#f4efe6'),...(raw.brief?{brief:str(raw.brief,'',2000)}:{}),layers};
 }
 
 export function createDemoProject() {
