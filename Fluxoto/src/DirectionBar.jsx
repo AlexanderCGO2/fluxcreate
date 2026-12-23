@@ -4,7 +4,7 @@ import {RoutingProvenance} from '../../FluxCreate/shared/RoutingProvenance.jsx';
 import {subscribeConnectionChanges} from '../../FluxCreate/shared/connection-events.mjs';
 import {decodeMcpAsset} from '../../FluxCreate/shared/ai-context.mjs';
 import {appURL} from '../../FluxCreate/shared/registry.mjs';
-import {MODES,checkVideo,costWords,modelsFor,newRequest,readCatalog,readMotions,send,writeMotions} from './ai-calls.mjs';
+import {MODES,checkVideo,costWords,modelsFor,keepsShape,newRequest,readCatalog,readMotions,send,writeMotions} from './ai-calls.mjs';
 import {directionsFor,strengthsOf,takesOn} from './directions.mjs';
 import {defaultGrow,finishRepair,prepareRepair,sentPictures} from './repair-studio.mjs';
 import {repairPrompt} from './repair.mjs';
@@ -30,7 +30,7 @@ export function DirectionBar({adapter,project,layers,selection,feather,disabledR
   const [mode,setMode]=useState('change'),[text,setText]=useState(''),[catalog,setCatalog]=useState(null),[problem,setProblem]=useState(''),[modelId,setModelId]=useState(''),[busy,setBusy]=useState(''),[review,setReview]=useState(null),[choice,setChoice]=useState(''),[hidden,setHidden]=useState(false),[grow,setGrow]=useState(null),[ready,setReady]=useState(null),[fromPhoto,setFromPhoto]=useState(false),[duration,setDuration]=useState(''),[wide,setWide]=useState('layers'),[motions,setMotions]=useState(readMotions),[waiting,setWaiting]=useState(null),[note,setNote]=useState('');
   const input=useRef(null),control=useRef(null),alive=useRef(true),opening=useRef(null),live=useRef();live.current={project,layers,adapter};
   const one=layers.length===1?layers[0]:null,photo=one?.type==='image'&&one.src&&!one.scene?one:null,locked=layers.filter(l=>l.locked),usePhoto=fromPhoto&&!!photo;
-  const models=modelsFor(mode,catalog,usePhoto),model=models.find(m=>m.id===modelId)||models[0],planned=mode==='change'||mode==='ask',status=catalog?.status,planner=planned?catalog?.models?.find(m=>m.id===status?.model):null;
+  const models=modelsFor(mode,catalog,usePhoto,photo),model=models.find(m=>m.id===modelId)||models[0],planned=mode==='change'||mode==='ask',status=catalog?.status,planner=planned?catalog?.models?.find(m=>m.id===status?.model):null;
   const scope=layers.length&&wide==='layers'?'selection':'composition',stale=!!review?.base&&review.base!==project,options=review?.options||[],chosen=options.find(o=>o.id===choice);
 
   const load=()=>{if(catalog||opening.current)return;const c=new AbortController();opening.current=c;setProblem('');readCatalog(c.signal).then(found=>{if(alive.current&&opening.current===c)setCatalog(found);}).catch(e=>{if(alive.current&&opening.current===c&&!c.signal.aborted)setProblem(e.message);}).finally(()=>{if(opening.current===c)opening.current=null;});};
@@ -117,7 +117,7 @@ export function DirectionBar({adapter,project,layers,selection,feather,disabledR
       <button type="submit" className="direction-main" disabled={!!busy||!!problemToSend} aria-describedby="direction-terms"><ArrowUp size={15}/>{VERB[mode]}{cost&&!problemToSend?<span> · {cost.short}</span>:null}</button>
     </form>
     <div className="direction-terms" id="direction-terms">{catalog||problem?<>{(wish||mode!=='change')&&(problemToSend&&problemToSend!=='Write what you have in mind.')?<p role="status" className="direction-problem">{problemToSend}</p>
-      :status?.available&&(planned||model)&&<p>Leaves this computer: {leaves} Goes to {via||'your model'} through {status.provider||'your AI account'}. {cost?.long}{mode==='motion'?' If a real person is in the photo, make sure they agree to being animated.':''}</p>}</>:<p>Nothing is sent until you press {VERB[mode]}. Press / to write from anywhere.</p>}
+      :status?.available&&(planned||model)&&<p>Leaves this computer: {leaves} Goes to {via||'your model'} through {status.provider||'your AI account'}. {cost?.long}{mode==='motion'?`${keepsShape(model,photo)===false?` This model only makes ${model.video.aspectRatios.join(' or ')} video, so it may add black bars around your photo.`:''} If a real person is in the photo, make sure they agree to being animated.`:''}</p>}</>:<p>Nothing is sent until you press {VERB[mode]}. Press / to write from anywhere.</p>}
       <div className="direction-settings">{!planned&&models.length>0&&<label>Model<select aria-label="AI model" value={model?.id||''} disabled={!!busy} onChange={e=>setModelId(e.target.value)}>{models.map(m=><option key={m.id} value={m.id}>{m.name||m.id}</option>)}</select></label>}
         {mode==='picture'&&photo&&<label><input type="checkbox" checked={fromPhoto} disabled={!!busy} onChange={e=>{setFromPhoto(e.target.checked);setModelId('');}}/>Start from {photo.name}</label>}
         {mode==='motion'&&model?.video?.durations?.length>0&&<label>Length<select aria-label="Video length" value={duration} onChange={e=>setDuration(e.target.value)}><option value="">Model default</option>{model.video.durations.map(d=><option key={d} value={d}>{d} seconds</option>)}</select></label>}</div></div>
