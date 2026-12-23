@@ -4,7 +4,7 @@ FluxCreate's local video editor. Start the suite from `../FluxCreate`, or run th
 
 The first release includes an editable demo, a media bin, up to 16 visual tracks and 16 audio tracks, local video/image/audio import, source relinking, clip movement and edge trimming, splitting, duplication, timing and speed controls, title text, color cards, volume, opacity, fades, frame seeking, undo/redo and IndexedDB autosave. Change a clip's track in its inspector. Space plays or pauses, S splits the selected clip, arrow keys step frames, and Ctrl/Cmd+Z undoes changes.
 
-Every picture clip can carry the effects and looks of FluxFoto, with keyframes. An adjustment clip changes all tracks below it. Large footage can get a smaller preview copy for smoother playback; exports always use the original. See [effects, looks and preview copies](docs/EFFECTS.md).
+Every picture clip can carry the effects and looks of FluxFoto, with keyframes. An adjustment clip changes all tracks below it. An effect can be limited to a shape with keyframes, or to something you click, which FluxVideo then follows through the shot. Large footage can get a smaller preview copy for smoother playback; exports always use the original. See [effects, looks and preview copies](docs/EFFECTS.md).
 
 Ask Flux uses the suite's existing FluxEffects AI connection. Proposed timeline changes are validated, previewed, and applied as one undoable edit. Selected-clip scope and locked clips are enforced. Media bytes, source paths, and unrelated clips are excluded from the AI context. Actual AI availability depends on the configured gateway account.
 

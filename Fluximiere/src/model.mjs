@@ -3,6 +3,7 @@ import {createBlankProject, createLayer, getComp, parseProject, uid} from '../..
 
 import {tidyFrameRate,timecode,snapClip} from './frame-time.mjs';
 import {trimEffects,normalizeClipEffects,describeClipEffects} from './effects.mjs';
+import {normalizeOutlines} from './areas.mjs';
 
 export {uid,tidyFrameRate,timecode};
 const clone = value => structuredClone(value);
@@ -30,7 +31,7 @@ export function createProject() {
   ]};
 }
 export function validateProject(raw) {
-  if(!raw||typeof raw!=='object'||Array.isArray(raw)||raw.format!=='fluximiere'||![1,2,3].includes(raw.version))throw new Error('Choose a FluxVideo project.');
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)||raw.format!=='fluximiere'||![1,2,3,4].includes(raw.version))throw new Error('Choose a FluxVideo project.');
   const p={format:'fluximiere',version:raw.version,id:id(raw.id),name:str(raw.name,'Untitled sequence'),width:num(raw.width,1920,16,8192,'Width'),height:num(raw.height,1080,16,8192,'Height'),fps:num(raw.fps,30,1,120,'Frame rate'),duration:num(raw.duration,16,0.1,86400,'Duration'),background:color(raw.background,'#101019'),assets:[],clips:[]};
   if(!Array.isArray(raw.assets)||raw.assets.length>500||!Array.isArray(raw.clips)||raw.clips.length>2000)throw new Error('This project has too many assets or clips.');
   const seen=new Set();
@@ -46,8 +47,9 @@ export function validateProject(raw) {
     if(out.fadeIn>out.duration||out.fadeOut>out.duration)throw new Error('A fade cannot be longer than its clip.');
     if(clips.has(out.id))throw new Error('Duplicate clip identifier.');clips.add(out.id);return Object.assign(out,normalizeClipEffects(c,c.type));
   });
-  // Earlier releases would drop effects without a word. Version 3 makes them refuse the file instead.
-  p.version=p.clips.some(c=>c.fx||c.type==='adjustment')?3:Math.min(raw.version,2);
+  const outlines=normalizeOutlines(raw.outlines,p.clips,p.assets);if(outlines.length)p.outlines=outlines;
+  // Earlier releases would drop effects or their areas without a word. A higher version makes them refuse the file instead.
+  p.version=p.clips.some(c=>c.fx?.effects.some(e=>e.area))?4:p.clips.some(c=>c.fx||c.type==='adjustment')?3:Math.min(raw.version,2);
   if(raw.tracks!==undefined){if(!Array.isArray(raw.tracks)||raw.tracks.length>32||raw.tracks.some(t=>!validTrack(t)))throw new Error('Invalid sequence tracks.');p.tracks=[...new Set(raw.tracks)];}
   validateLinks(p);
   if(raw.brief!==undefined)p.brief=str(raw.brief,'',6000);
@@ -323,7 +325,7 @@ export const EFFECTS_STAY='Effects and adjustment clips are not included. Keep t
 export function toMotion(project) {
   const p=validateProject(project);if(p.assets.some(a=>a.blob))throw Error('Binary media needs a FluxVideo project export. Flux Exchange text export cannot carry these originals yet.');const motion=createBlankProject({name:p.name,width:p.width,height:p.height,fps:p.fps,duration:p.duration,background:p.background});
   motion.id=p.id;motion.assets=p.assets.map(a=>({...a}));if(p.brief)motion.brief=p.brief;
-  if(p.version===3)motion.warnings=[EFFECTS_STAY];
+  if(p.version>=3)motion.warnings=[EFFECTS_STAY];
   getComp(motion).layers=p.clips.filter(c=>c.type!=='adjustment').reverse().sort((a,b)=>trackOrder(a.track)-trackOrder(b.track)).map(c=>{
     const layer=createLayer(c.type==='title'?'text':c.type==='card'||c.type==='shape'?'rectangle':c.type,{id:c.id,name:c.name,start:c.start,end:c.start+c.duration,x:c.x,y:c.y,width:c.width,height:c.height,anchorX:c.width/2,anchorY:c.height/2,text:c.text,fontSize:c.fontSize,textAlign:c.align,fill:c.color,cornerRadius:0,rotation:c.rotation,locked:c.locked,opacity:c.opacity,assetId:c.assetId,sourceIn:c.sourceIn,playbackRate:c.playbackRate,volume:c.volume,muted:c.muted,fadeIn:c.fadeIn,fadeOut:c.fadeOut});
     if(c.type==='card')layer.gradient={from:c.color,to:c.secondary,angle:125};
@@ -350,7 +352,7 @@ export function fromMotion(input) {
 }
 export function exportEDL(project){
   const p=validateProject(project),clips=p.clips.filter(c=>c.track==='V1'&&c.type!=='adjustment').sort((a,b)=>a.start-b.start),warnings=[];
-  if(p.version===3)warnings.push('EDL has no effects or adjustment clips. Keep the native FluxVideo project.');
+  if(p.version>=3)warnings.push('EDL has no effects or adjustment clips. Keep the native FluxVideo project.');
   if(p.clips.some(c=>c.linkId))warnings.push('Picture/sound links are not retained in EDL. Keep the native FluxVideo project.');
   if(p.fps!==Math.round(p.fps))throw new Error('EDL export currently requires an integer frame rate.');
   if(clips.some((c,i)=>i&&c.start<clips[i-1].start+clips[i-1].duration-1/p.fps))throw new Error('EDL requires non-overlapping cuts on V1.');

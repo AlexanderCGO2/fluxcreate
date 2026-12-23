@@ -1,6 +1,7 @@
 import {createEngine} from '../../FluxFX/engine.mjs';
 import {activeEffects} from '../../FluxFX/format.mjs';
 import {stackAt} from './effects.mjs';
+import {decodeLoops,paintArea} from './areas.mjs';
 
 // One engine for the page. Every monitor and export has its own stage, so their pictures never mix.
 let engine=null,resets=0,generation=0,stages=0;
@@ -19,12 +20,12 @@ const newCanvas=(width,height)=>{const canvas=document.createElement('canvas');c
 const free=canvas=>{if(canvas)canvas.width=canvas.height=1;};
 
 export class EffectStage {
-  constructor(){this.prefix=`v${++stages}/`;this.pictures=new Map();this.results=new Map();this.canvas=null;this.copy=null;}
+  constructor(){this.prefix=`v${++stages}/`;this.pictures=new Map();this.results=new Map();this.areas=new Map();this.canvas=null;this.copy=null;this.stencil=null;}
   /** Draw one clip's picture with its effects.
    *  picture() returns {image,width,height}. A `version` says the picture is unchanged since the last call; without one it is always read again.
    *  width and height set the detail of the result; x, y, w, h place it in the context. */
-  draw(ctx,clip,{time,fps,picture,version=null,opaque=false,exact=true,pixelScale=1,width,height,x,y,w,h}){
-    const stack=stackAt(clip,time,fps,{pixelScale});
+  draw(ctx,clip,{time,fps,picture,version=null,opaque=false,exact=true,pixelScale=1,outlines,sourceTime,width,height,x,y,w,h}){
+    const stack=stackAt(clip,time,fps,{pixelScale,outlines,sourceTime});
     // A graphics reset in the middle of a frame gets one new start.
     for(let attempt=0;;attempt++){
       const fx=ready();if(!fx.supported)throw Error(`Effects cannot be drawn here. ${fx.reason}`);
@@ -47,13 +48,23 @@ export class EffectStage {
     const still=version!==null&&width*height<=LONGEST*LONGEST/4;let canvas=still?before?.canvas:this.canvas;canvas??=newCanvas(width,height);
     if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
     if(still)this.results.set(id,{canvas,look:null});else this.canvas=canvas;
-    const out=canvas.getContext('2d');out.clearRect(0,0,width,height);fx.paint(out,{source:key,stack,width,height});
+    const out=canvas.getContext('2d');out.clearRect(0,0,width,height);this.place(fx,id,stack,Math.min(exact?2048:1024,Math.max(width,height)),h/w);fx.paint(out,{source:key,stack,width,height,maskKey:effect=>`${key}/${effect}`});
     if(still)this.results.get(id).look=look;
     ctx.drawImage(canvas,x,y,w,h);
   }
-  forget(id){engine?.removeSource?.(this.prefix+id);this.pictures.delete(id);free(this.results.get(id)?.canvas);this.results.delete(id);}
+  /** Hand the areas of a clip's effects to the graphics card, each only when it changed. */
+  place(fx,id,stack,long,shape){
+    const known=this.areas.get(id)??new Map(),next=new Map(),width=Math.max(1,Math.round(shape>1?long/shape:long)),height=Math.max(1,Math.round(shape>1?long:long*shape));this.areas.set(id,next);
+    for(const {id:effect,area,enabled}of stack.effects)if(area&&enabled){
+      const key=`${this.prefix}${id}/${effect}`,look={area,width,height,generation};next.set(effect,look);if(fx.hasMask(key)&&same(known.get(effect),look))continue;
+      const c=this.stencil??=newCanvas(width,height);if(c.width!==width||c.height!==height){c.width=width;c.height=height;}
+      paintArea(c.getContext('2d'),width,height,area.shape,area.shape==='outline'?decodeLoops(area.data):area.data);fx.setMask(key,c,{width,height,feather:area.feather});
+    }
+    for(const effect of known.keys())if(!next.has(effect))fx.removeMask(`${this.prefix}${id}/${effect}`);
+  }
+  forget(id){for(const effect of this.areas.get(id)?.keys()??[])engine?.removeMask?.(`${this.prefix}${id}/${effect}`);this.areas.delete(id);engine?.removeSource?.(this.prefix+id);this.pictures.delete(id);free(this.results.get(id)?.canvas);this.results.delete(id);}
   /** Release clips that are no longer on screen. */
   keep(ids){for(const id of [...this.pictures.keys()])if(!ids.has(id))this.forget(id);}
-  dispose(){this.keep(new Set());free(this.canvas);free(this.copy);this.canvas=this.copy=null;}
+  dispose(){this.keep(new Set());free(this.canvas);free(this.copy);free(this.stencil);this.canvas=this.copy=this.stencil=null;}
 }
 export const changesNothing=(clip,time,fps)=>!activeEffects(stackAt(clip,time,fps)).length;

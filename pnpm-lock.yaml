@@ -343,6 +343,9 @@ importers:
       mediabunny:
         specifier: 1.61.3
         version: 1.61.3
+      onnxruntime-web:
+        specifier: 1.31.1
+        version: 1.31.1
       react:
         specifier: 19.2.4
         version: 19.2.4

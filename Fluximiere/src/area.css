@@ -1,0 +1,13 @@
+/* Areas on the monitor and in the effect panel. */
+.area-surface{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;touch-action:none}
+.area-surface.picking{pointer-events:auto;cursor:crosshair}.area-catch{fill:transparent}
+.area-shape{fill:#fff0;stroke:#fff;stroke-width:1.5px;vector-effect:non-scaling-stroke;pointer-events:all;cursor:move;filter:drop-shadow(0 0 1px #000)}
+.area-stem{stroke:#fff;stroke-width:1.5px;vector-effect:non-scaling-stroke}.area-handle{fill:#fff;stroke:var(--accent);stroke-width:2px;vector-effect:non-scaling-stroke;pointer-events:all;cursor:nwse-resize}.area-handle.wide{cursor:ew-resize}.area-handle.tall{cursor:ns-resize}.area-handle.turn{cursor:grab}
+.area-surface.locked *{pointer-events:none}
+.area-found{fill:#8570df3d;stroke:#fff;stroke-width:1.5px;vector-effect:non-scaling-stroke;filter:drop-shadow(0 0 1px #000)}.area-surface.passive .area-found{fill:none;stroke-dasharray:5 4}
+.area-box{fill:#8570df26;stroke:#fff;stroke-width:1.5px;stroke-dasharray:5 4;vector-effect:non-scaling-stroke}
+.area-click circle{fill:#5744b7;stroke:#fff;stroke-width:1.5}.area-click.leave circle{fill:#b32f3f}.area-click path{stroke:#fff;stroke-width:2;fill:none}
+.program-panel{position:relative}.area-bar{--blue:var(--accent);--hover:var(--soft);--selected:var(--accent-soft)}[data-theme=dark] .area-bar{--fx-soft:#b3b0bd}
+.area-bar .smart-done:not(:disabled),.area-bar .ai-main:not(:disabled),.fx-follow .ai-main:not(:disabled){background:#5f49bd;border-color:#5f49bd;color:#fff}
+.fx-area{border-top:1px solid var(--line);margin-top:8px;padding-top:8px}.clip-fx .fx-invert{width:100%;margin:6px 0;display:flex;align-items:center;justify-content:center;gap:6px}
+.fx-follow p{margin:6px 0;color:var(--fx-soft);font-size:11px;line-height:1.45}.fx-follow-buttons{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.clip-fx .fx-follow-buttons button{border:1px solid var(--line);border-radius:7px;padding:0 9px;min-height:30px;display:inline-flex;align-items:center;gap:6px;font-size:11px}.fx-follow-buttons progress{flex:1;min-width:60px;accent-color:var(--accent)}
