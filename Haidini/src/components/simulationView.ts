@@ -7,13 +7,16 @@ import { SimulationClient } from '../engine/simulationClient.ts';
 import { VOLUME_SIZE } from '../engine/simulation.ts';
 import type { SimulationItem } from '../engine/evaluator.ts';
 
+import {volumeDepthFragment,volumeDepthUniforms,volumeDepthVertex} from './volumeDepth.ts';
 const volumeVertex=`
 out vec3 rayOrigin;
 out vec3 rayDirection;
+${volumeDepthVertex.head}
 void main(){
   rayOrigin=(inverse(modelMatrix)*vec4(cameraPosition,1.0)).xyz;
   rayDirection=position-rayOrigin;
   gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);
+  ${volumeDepthVertex.main}
 }`;
 const volumeFragment=`
 precision highp float;
@@ -27,6 +30,7 @@ uniform float masterOpacity;
 in vec3 rayOrigin;
 in vec3 rayDirection;
 out vec4 fragColor;
+${volumeDepthFragment}
 float density(vec3 p){
   #ifdef USE_DENSITY_ATLAS
   vec3 q=clamp(p*48.0-.5,0.0,47.0);float z=floor(q.z),nextZ=min(47.0,z+1.0);
@@ -46,7 +50,7 @@ void main(){
   vec3 a=(-vec3(0.5)-rayOrigin)*inverseRay,b=(vec3(0.5)-rayOrigin)*inverseRay;
   vec3 near=min(a,b),far=max(a,b);
   float start=max(max(near.x,near.y),max(near.z,0.0));
-  float end=min(min(far.x,far.y),far.z);
+  float end=volumeEnd(min(min(far.x,far.y),far.z),rayDirection);
   if(start>=end)discard;
   float stepSize=(end-start)/80.0;
   vec3 accumulated=vec3(0.0);float alpha=0.0;
@@ -96,7 +100,7 @@ export function createSimulationView(item:SimulationItem,wire:boolean,config:Sim
       noiseData[x+y*noiseSize+z*noiseSize**2]=255*mix(mix(mix(hash(X,Y,Z),hash(X+1,Y,Z),u),mix(hash(X,Y+1,Z),hash(X+1,Y+1,Z),u),v),mix(mix(hash(X,Y,Z+1),hash(X+1,Y,Z+1),u),mix(hash(X,Y+1,Z+1),hash(X+1,Y+1,Z+1),u),v),w);
     }
     noise=new THREE.Data3DTexture(noiseData,noiseSize,noiseSize,noiseSize);noise.format=THREE.RedFormat;noise.type=THREE.UnsignedByteType;noise.minFilter=noise.magFilter=THREE.LinearFilter;noise.wrapS=noise.wrapT=noise.wrapR=THREE.RepeatWrapping;noise.unpackAlignment=1;noise.needsUpdate=true;
-    const mat=new THREE.ShaderMaterial({defines:gpuVolume?{USE_DENSITY_ATLAS:1}:{},glslVersion:THREE.GLSL3,vertexShader:volumeVertex,fragmentShader:volumeFragment,uniforms:{densityAtlas:{value:gpuVolume?.texture},densityMap:{value:volume},noiseMap:{value:noise},simulationTime:{value:0},cloudColor:{value:color},masterOpacity:{value:Number(item.params.opacity??1)}},transparent:true,side:THREE.BackSide,depthWrite:false});
+    const mat=new THREE.ShaderMaterial({defines:gpuVolume?{USE_DENSITY_ATLAS:1}:{},glslVersion:THREE.GLSL3,vertexShader:volumeVertex,fragmentShader:volumeFragment,uniforms:{densityAtlas:{value:gpuVolume?.texture},densityMap:{value:volume},noiseMap:{value:noise},simulationTime:{value:0},cloudColor:{value:color},masterOpacity:{value:Number(item.params.opacity??1)},...volumeDepthUniforms()},transparent:true,side:THREE.BackSide,depthWrite:false});
     cloudMaterial=mat;const mesh=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),mat);mesh.scale.set(18,10,10);mesh.position.y=2.5;mesh.name='Cloud_volume_'+item.nodeId;mesh.userData.node=item.nodeId;mesh.userData.volume=true;mesh.visible=item.params.display!=='particles';mesh.renderOrder=2;group.add(mesh);
   }
   const client=new SimulationClient(item.simulation,item.params,frame=>{
