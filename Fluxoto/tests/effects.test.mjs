@@ -15,7 +15,7 @@ test('a stack marks the project version 2 and survives crop, resize and reopenin
   const p=project(photo(stack(newEffect('glow'))));assert.equal(p.version,2);assert.deepEqual(validateProject(JSON.parse(JSON.stringify(p))),p);
   assert.deepEqual(cropProject(p,{x:10,y:10,width:200,height:200}).layers[0].fx,p.layers[0].fx);assert.deepEqual(resizeProject(p,300,200,true).layers[0].fx,p.layers[0].fx);
   assert.equal(validateProject({...p,layers:p.layers.map(l=>({...l,fx:null}))}).version,1);
-  assert.throws(()=>validateProject({...p,version:3}),/FluxFoto project/);assert.throws(()=>project(newLayer('shape',{fx:stack(newEffect('glow'))})),/photo image layers/);
+  assert.throws(()=>validateProject({...p,version:4}),/FluxFoto project/);assert.throws(()=>project(newLayer('shape',{fx:stack(newEffect('glow'))})),/photo image layers/);
 });
 test('other studios are warned that a stack needs a rendered copy',()=>{
   const motion=toMotion(project(photo(stack(newEffect('glow')))));assert.ok(motion.warnings.some(w=>/Effect stacks/.test(w)));assert.equal(fromMotion(motion).project.version,1);

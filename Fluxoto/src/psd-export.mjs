@@ -44,6 +44,7 @@ export async function exportPhotoshop(input,{signal,onProgress}={}){
    outputLayers=[{name:'FluxFoto appearance',left:0,top:0,imageData:composite},{name:'Original layers · hidden',hidden:true,opened:false,children}];
    warnings.push('Canvas eraser strokes affect several layers. The visible result is a merged appearance layer; the separate originals are retained in a hidden group. Their recombined appearance will differ without the FluxFoto eraser operation.');
   }
+  if(project.layers.some(l=>l.scene))warnings.push('Smoke, sparks, water and 3D type are pixel layers in PSD. Their settings stay in the FluxFoto project.');
   if(project.layers.some(l=>l.suiteSource))warnings.push('Objects from other studios are pixel layers in PSD. Their complete source stays in the FluxFoto project.');
   abort();await breathe();const bytes=writePsdUint8Array({width:project.width,height:project.height,channels:4,bitsPerChannel:8,colorMode:3,imageData:composite,children:outputLayers},{noBackground:true,trimImageData:false,generateThumbnail:false});
   if(bytes.byteLength>PSD_EXPORT_LIMITS.bytes)throw Error('The PSD exceeds the 64 MB export limit. Reduce its size or save a FluxFoto project.');
