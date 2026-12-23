@@ -11,3 +11,4 @@ packages:
   - FluxAgents
 allowBuilds:
   esbuild: true
+  protobufjs: false

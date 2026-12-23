@@ -1,6 +1,6 @@
 # FluxFoto
 
-A local layered image and graphic design studio in the FluxCreate suite. Start at **http://localhost:4321** after running `node scripts/build.mjs` and `node scripts/serve.mjs`. Keep the sibling `FluxCreate`, `FluxExchange`, and `Fluxiffects` projects beside this folder: they supply the suite shell, shared AI service, and portable scene model.
+A local layered image and graphic design studio in the FluxCreate suite. Start at **http://localhost:4321** after running `node scripts/build.mjs` and `node scripts/serve.mjs`. Keep the sibling `FluxCreate`, `FluxExchange`, `FluxFX`, and `Fluxiffects` projects beside this folder: they supply the suite shell, shared AI service, and portable scene model.
 
 ## Create and edit
 
@@ -12,13 +12,18 @@ A local layered image and graphic design studio in the FluxCreate suite. Start a
 - Nondestructive layer masks: add a mask in Properties, choose Edit mask, then Hide with brush or Reveal with brush. Disable, remove, undo, resize, save and reopen masks without changing original image pixels. The separate Eraser tool still removes the composition underneath its stroke.
 - Photo Levels: combined RGB and independent Red/Green/Blue input, gamma and output controls, with a sampled source histogram, explicit Apply and one-step undo. Reset current or all channels; original image bytes remain editable. See [Levels details and verification](docs/LEVELS.md).
 - Photo Curves: combined RGB and independent channel curves with a visible graph, 2–16 numeric control points, linear interpolation, reset/bypass and explicit Apply/one undo. Originals and alpha remain intact; see [Curves scope and verification](docs/CURVES.md).
+- Effect stack on photo layers: exposure, curves, haze, white balance, color wheels, .cube lookup tables, glow, halation, lens blur, sharpen, vignette and grain. Reorder, turn off, blend, paint in or limit each one, save looks, and compare with the original by holding `\\` or with a split line. The source photo is never changed. Effects need WebGL 2; without it they stay in the project and the app says so. See [FluxFX](../FluxFX/README.md).
+- Smart Select (W): click or box a thing in a photo, choose how much, leave parts out, clean its edges, or find the main subject. The brush corrects any selection, also without AI, and always has the last word. The result works with masks, effects and the pixel tools.
+- Depth on photo layers: an AI estimate, your own depth picture, or a simple ground. It drives Depth blur (pick the focus in the photo), Depth haze, Living Light with shadows, and placing text or shapes behind things in the photo.
+- Look Match: choose a reference picture or another photo on the canvas, pick light, color or grain, and set the strength. It adds ordinary effects you can edit. It is measured on the device without AI.
+- The AI models run on the device after a download you agree to. Photos are not uploaded. See `../FluxFX/README.md`.
 - Crop by dragging a region; resize canvas with optional content scaling. Undo/redo keeps the last 40 edits.
 - Local PNG, JPEG, WebP, GIF (first frame), and SVG import by file picker, drag/drop, or paste. Images stay embedded in the saved project.
 - IndexedDB autosave on this device and origin. Save a project file for a portable backup.
 
 ## Compatible formats
 
-- `.fluxoto` saves the full native project and a validated portable FluxMotion scene inside a versioned FluxCreate envelope. Other suite studios can import the portable scene; reopening in FluxFoto restores all native editing details.
+- `.fluxoto` saves the full native project and a validated portable FluxMotion scene inside a versioned FluxCreate envelope. Other suite studios can import the portable scene; reopening in FluxFoto restores all native editing details. Projects with an effect stack are saved as project version 2, which older copies of FluxFoto refuse to open. All other projects stay version 1.
 - Open compatible FluxCreate projects, native Fluxiffects/AE bridge JSON, or `.flux.md` exchanges. Import reports unsupported motion, video, parenting, and other differences.
 - `.flux.md` exchanges retain editable text, shapes, supported transforms and adjustments. Brush strokes travel as SVG image layers. Eraser masks stay native; export PNG for their exact composite appearance.
 - Full-resolution PNG (including transparency) and JPEG export. Bounded layered-raster PSD export preserves rendered appearance; photo paint, masks and Levels/Curves are baked into pixel layers, while native files retain their controls.
@@ -36,13 +41,15 @@ FluxLab results arrive in a review dialog. Add a generated image or refine and a
 
 ## Shortcuts
 
-I sample canvas color · V move · B brush · E eraser · T text · R rectangle · O ellipse · C crop. Delete removes an unlocked selected layer. Arrow keys nudge; Shift nudges by 10 px. Ctrl/Cmd Z undo, Shift Z or Ctrl Y redo, S save, O open, D duplicate. Escape cancels a crop or dialog.
+I sample canvas color · V move · W Smart Select · B brush · E eraser · T text · R rectangle · O ellipse · C crop. Delete removes an unlocked selected layer. Arrow keys nudge; Shift nudges by 10 px. Ctrl/Cmd Z undo, Shift Z or Ctrl Y redo, S save, O open, D duplicate. Escape cancels a crop or dialog.
 
 ## Checks
 
 `node --test tests/model.test.mjs` validates model boundaries, atomic AI edits, locks and selection, media-free AI context, compatible scene conversion, and crop/resize geometry. `node scripts/browser-smoke.mjs` exercises the real Edge canvas, pixels, undo/redo, autosave, brush/import, native and PNG downloads, resize, and light/dark layouts. Screenshots and reports are written to `artifacts/browser`.
 
 Explicit document crop and “Scale layers with canvas” operations affect every layer, including locked layers, so the composition keeps its appearance. Layer tools and AI preserve individual locks; AI canvas edits never rescale layer contents.
+
+`node scripts/effects-smoke.mjs` drives the effect stack like a person, and `node scripts/effects-engine-smoke.mjs` compares every effect's preview, export and tiles. `node scripts/photo-tools-smoke.mjs` drives Smart Select, Depth and Living Light; `node scripts/look-match-smoke.mjs` drives Look Match; `node scripts/ai-worker-smoke.mjs` checks the models alone. Both use real model files when `FLUX_MODELS` names a folder that holds them. Set `FLUX_BROWSER` to use a browser other than Edge.
 
 ## Photoshop parser and verification
 
