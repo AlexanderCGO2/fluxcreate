@@ -15,7 +15,7 @@ export function videoModelOptions(model){
  const durations=[...new Set((Array.isArray(raw.supported_durations_seconds)?raw.supported_durations_seconds:[]).filter(n=>Number.isFinite(n)&&n>=1&&n<=60))].slice(0,60).sort((a,b)=>a-b),aspectRatios=[...new Set((Array.isArray(raw.supported_aspect_ratios)?raw.supported_aspect_ratios:[]).filter(s=>typeof s==='string'&&/^\d{1,2}:\d{1,2}$/.test(s)&&s.split(':').every(n=>Number(n)>0)))].slice(0,30),limit=raw.input_limits?.text?.max_chars;
  return {textToVideo,imageToVideo,durations,aspectRatios,maxPromptChars:Number.isInteger(limit)&&limit>0?Math.min(limit,12000):12000};
 }
-export function createVideoService({fetchImpl,credential,snapshotConnection,models,controlled,boundedJSON,providerFailure,fail,now,fetchMedia=fetchPublicVideo}){
+export function createVideoService({fetchImpl,credential,snapshotConnection,models,controlled,boundedJSON,providerFailure,refused,fail,now,fetchMedia=fetchPublicVideo}){
  const requests=new Map();
  function validate(body){
   if(!plain(body)||Object.keys(body).some(k=>!['kind','model','prompt','requestId','duration','aspectRatio','image'].includes(k)))fail('Include only the video model, prompt, request ID, duration, aspect ratio and starting photo.');
@@ -44,7 +44,7 @@ export function createVideoService({fetchImpl,credential,snapshotConnection,mode
  const safeWarnings=raw=>Array.isArray(raw)&&raw.length?['The provider adjusted or ignored one or more optional video settings.']:[];
  async function call(route,body,key,model,signal,requestId){
   const response=await fetchImpl(`${ENDPOINT}/${route}`,{method:'POST',headers:{'content-type':'application/json',authorization:`Bearer ${key}`,'ai-gateway-protocol-version':'0.0.1','ai-gateway-auth-method':'api-key','ai-video-model-specification-version':'4','ai-model-id':model,...(requestId?{'idempotency-key':`fluxlab-video-${requestId}`}:{})},body:JSON.stringify(body),signal,redirect:'error'});
-  if(!response.ok){await response.body?.cancel();if(response.status===404||response.status===410)fail('This video job or its retained media is no longer available.',410);if(response.status===409)fail('This request ID was already used with different video settings. Start a new request.',409);providerFailure(response.status);}
+  if(!response.ok){await refused(response);if(response.status===404||response.status===410)fail('This video job or its retained media is no longer available.',410);if(response.status===409)fail('This request ID was already used with different video settings. Start a new request.',409);providerFailure(response.status);}
   return boundedJSON(response,route==='start'?1024*1024:Math.ceil(MAX_VIDEO_BYTES*4/3)+1024*1024);
  }
  function firstVideo(raw){

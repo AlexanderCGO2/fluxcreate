@@ -43,3 +43,4 @@ test('a simulation cannot hold repairs, and both use project version 3',async()=
   assert.equal(validateProject(project(newLayer('image',{src,repairs:[repair]}))).version,3);assert.equal(validateProject(project(newLayer('image',{src,scene:newScene(kind,{})}))).version,3);
   assert.throws(()=>validateProject(project({...newLayer('image',{src}),scene:newScene(kind,{}),repairs:[repair]})),/Repairs are supported/);
 });
+test('removing something asks for background only, and the editor that did best in the trial comes first',async()=>{assert.match(repairPrompt('',{marked:true}),/only the empty background.*Add no object/);const {modelsFor}=await import('../src/ai-calls.mjs'),models=['openai/gpt-image-2','new/editor','spacexai/grok-imagine-image'].map(id=>({id,imageEdit:{supported:true}}));assert.deepEqual(modelsFor('repair',{models}).map(m=>m.id),['spacexai/grok-imagine-image','openai/gpt-image-2','new/editor']);});

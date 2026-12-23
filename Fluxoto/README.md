@@ -54,7 +54,7 @@ The direction bar under the canvas is the one place for AI. It always names what
 - **Motion.** Sends a small copy of the photo as the first frame to a video model. The video continues if you close the page and opens in FluxLab when it is ready.
 - **Ask.** Explains the canvas without changing it.
 
-Every request is recorded before it is sent and is sent at most once: Check again asks for the recorded result instead of paying twice. Spending limits apply; see [Jobs, limits and history](../FluxLab/README.md#jobs-limits-and-history). Provider billing or connection errors are shown in the bar. Local editing does not need AI. The tests use made-up providers, so the quality of real models has not been measured.
+Every request is recorded before it is sent and is sent at most once: Check again asks for the recorded result instead of paying twice. Spending limits apply; see [Jobs, limits and history](../FluxLab/README.md#jobs-limits-and-history). Provider billing or connection errors are shown in the bar. Local editing does not need AI. The tests use made-up providers. A small trial with real models on 2026-12-23 covered three photos and two editing models: Grok Imagine Image repaired all three believably, FLUX Kontext Pro two of three. Gemini, GPT Image, video and text directions need paid gateway credit and are still untested with real models.
 
 FluxLab results arrive in a review dialog. Add a generated image or refine and add the text as an editable layer; one undo removes the addition.
 

@@ -10,9 +10,12 @@ export const send=(request,signal)=>withClient(signal,client=>client.call(reques
 export const checkVideo=(ticket,signal)=>withClient(signal,async client=>(await client.call('fluxlab_video_status',{ticket},{requestId:crypto.randomUUID()})).structuredContent);
 
 export const MODES=[['change','Change'],['repair','Repair'],['picture','New picture'],['motion','Motion'],['ask','Ask']];
+// The order in which editing models are offered. Grok came first in a trial on three photos on 2026-12-23: it repaired all
+// three believably, for the lowest price. GPT Image could not be judged, because it needs paid gateway credit.
+const EDITORS=['spacexai/grok-imagine-image','bfl/flux-kontext-pro','google/gemini-3.1-flash-image','openai/gpt-image-2'],rank=m=>(EDITORS.indexOf(m.id)+EDITORS.length+1)%(EDITORS.length+1);
 export function modelsFor(mode,catalog,fromPhoto){
   const all=catalog?.models||[];
-  if(mode==='repair'||mode==='picture'&&fromPhoto)return all.filter(m=>m.imageEdit?.supported).sort((a,b)=>Number(!!b.imageEdit.mask)-Number(!!a.imageEdit.mask));
+  if(mode==='repair'||mode==='picture'&&fromPhoto)return all.filter(m=>m.imageEdit?.supported).sort((a,b)=>rank(a)-rank(b));
   if(mode==='picture')return all.filter(m=>m.capabilities?.includes('image'));
   if(mode==='motion')return all.filter(m=>m.capabilities?.includes('motion'));
   return[];

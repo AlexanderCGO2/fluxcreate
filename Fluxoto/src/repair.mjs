@@ -72,5 +72,5 @@ export function changedOutside(before,after,width,area=null){
 
 export function repairPrompt(wish,{marked}){
   const area=marked?'the solid magenta area':'the transparent area of the mask',want=wish.trim();
-  return`${want?`Fill ${area} of this photo with: ${want}.`:`Something was removed from ${area} of this photo. Fill it with what would naturally be behind it.`} Continue the surrounding shapes, light, focus and grain so the repair cannot be seen.${marked?' No magenta may remain.':''} Keep everything else, the framing and the size exactly as they are.`;
+  return`${want?`Fill ${area} of this photo with: ${want}.`:`Fill ${area} of this photo with only the empty background that surrounds it. Add no object, person, animal or text there.`} Continue the surrounding shapes, light, focus and grain so the repair cannot be seen.${marked?' No magenta may remain.':''} Keep everything else, the framing and the size exactly as they are.`;
 }
