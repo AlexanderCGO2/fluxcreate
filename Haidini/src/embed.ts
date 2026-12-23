@@ -22,8 +22,11 @@ export type SceneFrame={
  time:number;width:number;height:number;
  /** Without it, the scene's own camera is used, or the default view if it has none. */
  camera?:{position:[number,number,number];target:[number,number,number];fov?:number};
- /** What hides the scene. Distances are metres from the camera. The picture itself is not drawn. */
- picture?:{mask?:SceneImage;depth?:SceneImage}&Partial<Pick<Picture,'subject'|'near'|'far'|'whiteIsNear'>>;
+ /**
+  * What hides the scene. Distances are metres from the camera. The picture itself is not drawn, except
+  * inside water: pass it as `source` to see it bent and mirrored there.
+  */
+ picture?:{source?:SceneImage;mask?:SceneImage;depth?:SceneImage}&Partial<Pick<Picture,'subject'|'near'|'far'|'whiteIsNear'>>;
  signal?:AbortSignal};
 export type SceneRenderer={
  /** Resolves once fonts are loaded and the scene is built. Styling changes keep running simulations. */
@@ -52,8 +55,8 @@ export function createSceneRenderer({workerURL,loadFont}:SceneRendererOptions):S
   return {fonts:found,errors};
  }
  // One texture per role. An ImageBitmap cannot change, so it is uploaded once; a canvas is read every time.
- const loaded:{[role in 'mask'|'depth']?:{image:SceneImage;texture:ReturnType<typeof pictureTexture>}}={};
- function texture(role:'mask'|'depth',image?:SceneImage){
+ const loaded:{[role in 'source'|'mask'|'depth']?:{image:SceneImage;texture:ReturnType<typeof pictureTexture>}}={};
+ function texture(role:'source'|'mask'|'depth',image?:SceneImage){
   const old=loaded[role];if(old&&old.image===image&&image instanceof ImageBitmap)return old.texture;
   old?.texture.dispose();delete loaded[role];if(!image)return undefined;
   const canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;
@@ -85,12 +88,12 @@ export function createSceneRenderer({workerURL,loadFont}:SceneRendererOptions):S
    if(error)throw new Error(error);
    // Sprites face the camera, and the camera may itself be animated.
    updateStage(stage,time);aim();updateStage(stage,time);
-   const textures:PictureTextures={mask:texture('mask',picture?.mask),depth:texture('depth',picture?.depth)};
+   const textures:PictureTextures={source:texture('source',picture?.source),mask:texture('mask',picture?.mask),depth:texture('depth',picture?.depth)};
    const {position,target}=view??home,distance=view||!stage.cameras.size?Math.hypot(...position.map((v,i)=>v-target[i])):25;
    const settings=picture&&{...pictureDefaults(distance),...Object.fromEntries(Object.entries(picture).filter(([,v])=>v!==undefined))};
    drawLayer(stage,'transparent',textures,settings);
    return renderer.domElement;
   },signal),
-  dispose(){if(disposed)return;disposed=true;texture('mask');texture('depth');stage.dispose();renderer.forceContextLoss();}
+  dispose(){if(disposed)return;disposed=true;texture('source');texture('mask');texture('depth');stage.dispose();renderer.forceContextLoss();}
  };
 }

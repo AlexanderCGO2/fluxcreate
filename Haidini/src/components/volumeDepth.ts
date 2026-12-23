@@ -15,12 +15,13 @@ export function visibleVolumes(root:THREE.Object3D){const found:VolumeMesh[]=[];
 /** Depth of everything solid, read by volumes while they draw. */
 export class VolumeDepth{
  private target?:THREE.WebGLRenderTarget;
- /** `draw` renders the scene; volumes are hidden meanwhile. */
+ /** `draw` renders the scene; volumes are hidden meanwhile. Returns the depth texture. */
  capture(r:THREE.WebGLRenderer,volumes:VolumeMesh[],camera:THREE.PerspectiveCamera,size:THREE.Vector2,draw:()=>void){
   if(this.target?.width!==size.x||this.target.height!==size.y){this.dispose();this.target=new THREE.WebGLRenderTarget(size.x,size.y,{depthTexture:new THREE.DepthTexture(size.x,size.y)});}
   const shadows=r.shadowMap.autoUpdate;volumes.forEach(v=>{v.visible=false;});
   try{r.shadowMap.autoUpdate=false;r.setRenderTarget(this.target);r.clear();draw();}finally{r.setRenderTarget(null);r.shadowMap.autoUpdate=shadows;volumes.forEach(v=>{v.visible=true;});}
   for(const {material} of volumes){material.depthTest=false;material.uniforms.cutByDepth.value=true;material.uniforms.sceneDepth.value=this.target.depthTexture;material.uniforms.cameraRange.value.set(camera.near,camera.far);}
+  return this.target.depthTexture!;
  }
  release(volumes:VolumeMesh[]){for(const {material} of volumes){material.depthTest=true;material.uniforms.cutByDepth.value=false;material.uniforms.sceneDepth.value=null;}}
  dispose(){this.target?.depthTexture?.dispose();this.target?.dispose();this.target=undefined;}
