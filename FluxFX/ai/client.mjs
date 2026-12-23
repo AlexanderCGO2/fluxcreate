@@ -16,7 +16,7 @@ export function createModelClient({url='./ai-worker.js',make=()=>new Worker(url,
     });
   }
   const ask=allowed?async(...work)=>{await allowed();return send(...work);}:send;
-  // Ends whatever is running. An idle worker stays, with the picture it already studied.
-  function stop(){if(!waiting.size)return;const all=[...waiting.values()];waiting.clear();worker?.terminate();worker=null;all.forEach(w=>w.reject(Object.assign(Error('Cancelled.'),{cancelled:true})));}
+  // For when AI is turned off: ends whatever is running. An idle worker stays, with the picture it already studied.
+  function stop(){if(!waiting.size)return;const all=[...waiting.values()];waiting.clear();worker?.terminate();worker=null;all.forEach(w=>w.reject(Object.assign(Error('AI was turned off, so this stopped. What was finished is kept.'),{cancelled:true})));}
   return{status:job=>ask('status',{job}),load:(job,options)=>ask('load',{job},options),ask,stop,forget:()=>send('forget')};
 }

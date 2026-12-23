@@ -19,3 +19,5 @@ test('Local API identifies app, rejects cross-site requests and requires explici
   assert.equal((await(await fetch(url+'/api/runs')).json()).runs.length,1);
  }finally{await new Promise(r=>server.close(r));await removeTestDirectory(dir);}
 });
+test('The status tells AI being off apart from a missing connection',async()=>{const dir=await mkdtemp(path.join(os.tmpdir(),'fluxagents-off-'));let state={available:false,off:true,reason:'AI is turned off.'};const server=await serve(0,{service:{status:async()=>state,models:async()=>({models:[]})},storePath:path.join(dir,'runs.sqlite')});const read=async()=>(await fetch(`http://127.0.0.1:${server.address().port}/api/status`)).json();
+ try{let s=await read();assert.equal(s.connected,false);assert.equal(s.aiOff,true);state={available:false,reason:'Connect.'};s=await read();assert.equal(s.connected,false);assert.equal(s.aiOff,false);}finally{await new Promise(r=>server.close(r));await removeTestDirectory(dir);}});

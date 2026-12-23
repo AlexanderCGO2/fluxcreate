@@ -63,3 +63,5 @@ export function assembleAutoedit(raw,media){
  clips.push(makeClip('audio',{id:`auto-song-${p.id}`,name:song.name,assetId:song.id,track:'A1',duration:song.duration,muted:false}));
  return validateProject({...createProject(),id:`auto-${p.id}`,name:p.music.name+' · Autoedit',width:p.music.width,height:p.music.height,fps:24,duration:p.cuts.at(-1).endFrame/24,assets,clips,brief:p.music.concept.slice(0,6000)});
 }
+/** What to keep of an AI edit that stopped. Only a request that may have reached the provider can have cost credits. */
+export const stoppedJob=(job,error)=>error?.outcome!=='rejected'?{...job,status:'uncertain'}:job.nextIndex?{...job,status:'paused'}:null;
