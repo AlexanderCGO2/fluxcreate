@@ -51,7 +51,7 @@ export function dragClip(clip,mode,seconds,fps){
   const timed=['video','audio'].includes(clip.type),earliest=timed?Math.max(0,clip.start-clip.sourceIn/clip.playbackRate):0;
   // Bounds are rounded inwards so a clamped edge is still a whole frame.
   const first=Math.max(0,Math.ceil(earliest*fps-GRID)),last=Math.ceil(end*fps-GRID)-1,start=Math.max(first,Math.min(last,Math.round((clip.start+seconds)*fps)))/fps,duration=Math.max(.01,end-start);
-  return {...clip,start,duration,sourceIn:timed?Math.max(0,clip.sourceIn+(start-clip.start)*clip.playbackRate):clip.sourceIn,fadeIn:Math.min(clip.fadeIn,duration),fadeOut:Math.min(clip.fadeOut,duration)};
+  return {...clip,...(clip.fx?{fxOffset:(clip.fxOffset??0)+start-clip.start}:{}),start,duration,sourceIn:timed?Math.max(0,clip.sourceIn+(start-clip.start)*clip.playbackRate):clip.sourceIn,fadeIn:Math.min(clip.fadeIn,duration),fadeOut:Math.min(clip.fadeOut,duration)};
 }
 
 /** Labels count whole frames. 29.97, 59.94 and 119.88 use drop-frame labels (;) so they keep up with the clock. */

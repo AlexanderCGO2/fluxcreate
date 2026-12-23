@@ -9,6 +9,7 @@
     "test": "node --test tests/*.test.mjs",
     "test:browser": "node scripts/browser-smoke.mjs",
     "test:frames": "node scripts/frame-timing-smoke.mjs",
+    "test:effects": "node scripts/effects-smoke.mjs",
     "test:sync": "node scripts/playback-sync-smoke.mjs",
     "test:audio": "node scripts/audio-smoke.mjs",
     "test:ripple": "node scripts/ripple-smoke.mjs",
