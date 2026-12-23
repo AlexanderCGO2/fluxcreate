@@ -11,6 +11,7 @@
     "test:frames": "node scripts/frame-timing-smoke.mjs",
     "test:effects": "node scripts/effects-smoke.mjs",
     "test:sync": "node scripts/playback-sync-smoke.mjs",
+    "test:export-sync": "node scripts/export-sync-smoke.mjs",
     "test:audio": "node scripts/audio-smoke.mjs",
     "test:ripple": "node scripts/ripple-smoke.mjs",
     "test:slip": "node scripts/slip-smoke.mjs",

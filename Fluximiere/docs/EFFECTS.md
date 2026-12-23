@@ -42,6 +42,10 @@ During playback the quality menu above the monitor decides. Auto starts at full 
 
 **Preview copies** are smaller versions of large footage, with a long edge of 960 pixels. They are made on request from the media bin and used only during playback. They stay on this device, up to 2 GiB with the longest unused dropped first, and are never part of a project or an export.
 
+## Saved projects
+
+A saved FluxVideo project also holds the finished frame at the playhead as an ordinary picture, in the format all studios share (`FluxCreate/shared/finished.mjs`). It shows the work without FluxVideo and is never read back when a project opens. If the frame cannot be drawn, for example because media is offline, the project is saved without it.
+
 ## Looks
 
 Looks can be saved, downloaded as a file, and read from a FluxFoto project. Each studio keeps its own list, because browsers separate storage by address. Opening a FluxFoto project keeps the effects on its photos editable where they look the same here. Otherwise the clip shows the finished picture from FluxFoto, with its effects drawn in, and a notice says so.

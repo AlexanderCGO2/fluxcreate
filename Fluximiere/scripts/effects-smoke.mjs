@@ -13,7 +13,7 @@ import {encodeLoops} from '../src/areas.mjs';
 import {encodeProject} from '../../FluxCreate/shared/browser.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url)),bundle=fileURLToPath(new URL(`../dist/effects-test-${process.pid}.js`,import.meta.url));
-await build({stdin:{contents:"export * from './src/renderer.mjs';export {exportStill} from './src/video-export.mjs';export {effectsSupport} from './src/effect-renderer.mjs';export * as foto from './scripts/fluxfoto-file.mjs';export * from './src/preview-copies.mjs';export {Input,BlobSource,ALL_FORMATS,CanvasSink,Output,WebMOutputFormat,BufferTarget,CanvasSource,Quality,canEncodeVideo} from 'mediabunny';",resolveDir:root},bundle:true,format:'esm',outfile:bundle});
+await build({stdin:{contents:"export * from './src/renderer.mjs';export {exportStill} from './src/video-export.mjs';export {effectsSupport} from './src/effect-renderer.mjs';export * as foto from './scripts/fluxfoto-file.mjs';export {encodeBinaryProject} from './src/binary-project.mjs';export * from './src/preview-copies.mjs';export {Input,BlobSource,ALL_FORMATS,CanvasSink,Output,WebMOutputFormat,BufferTarget,CanvasSource,Quality,canEncodeVideo} from 'mediabunny';",resolveDir:root},bundle:true,format:'esm',outfile:bundle});
 const script=`/effects-test-${process.pid}.js`;
 const part=process.argv.find(a=>a.startsWith('--part='))?.slice(7),runs=name=>part?part===name:name!=='model';
 const channel=process.env.FLUXCREATE_TEST_BROWSER??'msedge',shots=process.env.FLUXCREATE_TEST_SHOTS;
@@ -74,6 +74,14 @@ try{
   const found=await page.evaluate(async t=>{const m=await fxTest.settled();return fxTest.api.foto.compareWithPhoto(m,t);},text);await shot('fluxfoto-project');
   assert.ok(plain>8,`the effects are visible at all: ${plain}`);for(const [name,mean]of Object.entries(found))assert.ok(mean<1.5,`${name} differs by ${mean.toFixed(1)} on average: ${JSON.stringify(found)}`);
   await page.keyboard.press('Escape');return Object.entries(found).map(([k,v])=>`${k} ${v.toFixed(2)}`).join(', ');
+ });
+ await check('a saved project holds the finished frame at the playhead, in both kinds of file',async()=>{
+  const save=async()=>{await page.getByRole('button',{name:'Export',exact:true}).click();const [file]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:/^FluxVideo project/}).click()]);return fs.readFile(await file.path());};
+  const far=(finished)=>page.evaluate(async([p,f])=>{const a=fxTest.pixels(await createImageBitmap(await (await fetch(f.picture)).blob()));return fxTest.compare(a,fxTest.pixels(await fxTest.still(p,f.time))).max;},[all,finished]);
+  await open(all);await toStart();for(let i=0;i<7;i++)await page.keyboard.press('ArrowRight');const text=JSON.parse((await save()).toString('utf8')).finished;assert.ok(Math.abs(text.time-7/30)<1e-6,`${text.time}`);assert.ok(text.exact);assert.deepEqual([text.width,text.height],[W,H]);assert.equal(await far(text),0);
+  const binary=Buffer.from(await page.evaluate(async p=>{const blobs=await Promise.all(p.assets.map(async a=>({...a,src:'',blob:await (await fetch(a.src)).blob()})));return [...new Uint8Array(await (await fxTest.api.encodeBinaryProject({...p,assets:blobs})).arrayBuffer())];},all));
+  await page.locator('input[accept*=".fluximiere"]').setInputFiles({name:'t.fluximiere',mimeType:'application/octet-stream',buffer:binary});await page.getByRole('button',{name:`Clip: ${all.clips[0].name}`,exact:true}).waitFor();await page.waitForTimeout(500);await toStart();
+  const file=await save(),kept=JSON.parse(file.subarray(24,24+file.readUInt32BE(20)).toString('utf8')).finished;assert.equal(kept.time,0);assert.equal(await far(kept),0);
  });
  await check('a decoded movie matches the stills on every frame',async()=>{
   const worst=await page.evaluate(async p=>{const {frames}=await fxTest.movie(p),out=[];for(let i=0;i<frames.length;i++)out.push(fxTest.compare(fxTest.pixels(frames[i]),fxTest.pixels(await fxTest.still(p,i/p.fps))).mean);return out;},all);
