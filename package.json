@@ -13,8 +13,8 @@
     "secrets:history": "node scripts/check-secrets.mjs --history"
   },
   "dependencies": {
-    "ai": "5.0.216",
-    "@ai-sdk/gateway": "1.0.41",
+    "ai": "7.1.23",
+    "@ai-sdk/gateway": "4.0.183",
     "zod": "4.4.3",
     "@modelcontextprotocol/server": "2.3.1",
     "@modelcontextprotocol/ext-apps": "2.0.3",

@@ -21,8 +21,8 @@
   },
   "dependencies": {
     "@flux-studio/exchange": "file:../FluxExchange",
-    "ai": "5.0.216",
-    "@ai-sdk/gateway": "1.0.41",
+    "ai": "7.1.23",
+    "@ai-sdk/gateway": "4.0.183",
     "zod": "4.4.3",
     "react": "19.2.4",
     "react-dom": "19.2.4",
