@@ -43,7 +43,7 @@ Requests have a 2,000-character prompt limit, 6,000-character brief limit, 65,00
 
 Verified on 2026-09-30 with the configured `anthropic/claude-sonnet-5`: the synthetic edit changed a public test title and added two editable opacity keys; the synthetic create produced a new three-second composition containing editable text, a shape, and two opacity keys while preserving the original composition exactly. On 2026-10-03, the single live three-direction check returned gateway HTTP 402 before producing a result. Three-direction behavior is verified with injected planners; live variations remain unverified until the existing gateway account permits requests. These checks cover small neutral fixtures, not every design request or imported project.
 
-This project intentionally matches the installed working Fluxini stack: AI SDK `5.0.216`, Gateway provider `1.0.41`, and Zod `4.4.3`. SDK usage follows the local Fluxini implementation and [AI SDK structured object generation](https://v5.ai-sdk.dev/docs/reference/ai-sdk-core/generate-object) with the [AI Gateway provider](https://ai-sdk.dev/providers/ai-sdk-providers/ai-gateway). No newer API migration or model substitution is required.
+All studios share one AI kit: AI SDK `7.1.23`, Gateway provider `4.0.183` and Zod `4.4.3`. Structured answers go through `FluxCreate/server/generate-object.mjs`, which uses `generateText` with an object output, because the SDK's own `generateObject` is deprecated. The guides that match the installed version are in `node_modules/ai/docs`.
 
 ## Next steps — future work
 

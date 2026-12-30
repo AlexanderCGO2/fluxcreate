@@ -1,5 +1,5 @@
 import {generateRoutedObject} from '../../FluxCreate/server/ai-routing.mjs';
-import {generateObject} from 'ai';
+import {generateObject} from '../../FluxCreate/server/generate-object.mjs';
 import {createGateway} from '@ai-sdk/gateway';
 import {z} from 'zod';
 import {PROPERTY_RULES, COMPOSITION_RULES, LAYER_TYPES, EFFECT_TYPES, COLOR_PATTERN} from '../src/ai-commands.mjs';

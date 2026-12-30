@@ -2,7 +2,7 @@ import {generateRoutedObject,providerRefused} from '../../FluxCreate/server/ai-r
 import {snapshotCloudflare,cloudflareFor} from '../../FluxCreate/server/cloudflare-connection.mjs';
 import {offStatus} from '../../FluxCreate/server/ai-switch.mjs';
 import {validatePlannerScope} from './scene-planner-scope.mjs';
-import { generateObject } from 'ai';
+import {generateObject} from '../../FluxCreate/server/generate-object.mjs';
 import { createGateway } from '@ai-sdk/gateway';
 import { z } from 'zod';
 import { CommandSchema, validatePatch, ProjectError } from '../src/engine/project.ts';

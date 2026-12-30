@@ -15,8 +15,8 @@
     "react-dom": "19.2.4",
     "lucide-react": "0.468.0",
     "@flux-studio/exchange": "file:../FluxExchange",
-    "ai": "5.0.216",
-    "@ai-sdk/gateway": "1.0.41",
+    "ai": "7.1.23",
+    "@ai-sdk/gateway": "4.0.183",
     "zod": "4.4.3",
     "three": "0.180.0",
     "pdf-lib": "1.17.1"

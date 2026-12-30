@@ -4,7 +4,7 @@ import {snapshotCloudflare,cloudflareFor} from './cloudflare-connection.mjs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
-import {generateObject} from 'ai';
+import {generateObject} from './generate-object.mjs';
 import {createGateway} from '@ai-sdk/gateway';
 import {z} from 'zod';
 import {loadConnection} from '../../Haidini/server/connection.mjs';
